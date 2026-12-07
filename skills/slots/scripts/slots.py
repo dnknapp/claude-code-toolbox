@@ -1004,6 +1004,20 @@ def create_pr_item(proj, number, items):
             it.state["pr"] = number
             it.save()
             return it, False
+    # Git keeps a branch in one worktree at a time, so `gh pr checkout` fails on a PR whose head
+    # is already out elsewhere, such as a release PR from the base branch the main checkout is on.
+    # A fork's head is not a branch of ours, whatever its name, so the check is only for our own PRs.
+    for wt in ([] if pr.get("isCrossRepository") else worktrees(main)):
+        if wt.get("branch") != pr["headRefName"]:
+            continue
+        if wt.get("prunable"):
+            # Its folder is gone, but git still counts the branch as checked out there.
+            raise Fail(f"PR #{number}'s branch {pr['headRefName']} is still recorded as checked out in {wt['path']}, "
+                       "a folder that no longer exists. Run `git worktree prune` in the main checkout, then start it again.")
+        else:
+            where = "the main checkout" if Path(wt["path"]) == Path(main) else wt["path"]
+            raise Fail(f"PR #{number}'s branch {pr['headRefName']} is checked out in {where}, and git allows "
+                       "a branch in only one folder. Work the PR there, or switch that folder to another branch first.")
     folder = new_folder(proj, "pr-%d-%s" % (number, re.sub(r"[^A-Za-z0-9._-]+", "-", pr["headRefName"])))
     git(main, "fetch", "--quiet", proj["remote"], pr["baseRefName"], check=False)
     git(main, "worktree", "add", "--detach", str(folder), base_ref(proj, pr["baseRefName"]))
