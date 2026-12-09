@@ -1,5 +1,5 @@
 ---
-name: dan-audit-memory
+name: audit-memory
 description: Audit a repo's auto-memory directory for stale and wrong memories, and fix what the evidence supports.
 disable-model-invocation: true
 ---

@@ -1,11 +1,11 @@
 ---
-name: dan-save-session
+name: save-session
 description: Write the session handoff — save new auto-memories and rewrite the memory directory's `NEXT.md` so the next session starts oriented. Use when the user asks to save the session or write a handoff, and when a session is wrapping up or about to be cleared.
 ---
 
 Write this session's **handoff**: what a cold reader needs to resume the work without re-deriving anything.
 
-Use the memory directory SessionStart printed into context. If that line is absent, read the repo's `.claude/settings.local.json` for `autoMemoryDirectory`, else `~/.claude/projects/<project>/memory/`. If no directory resolves, say so, point the user at `/dan-setup-memory`, and stop.
+Use the memory directory SessionStart printed into context. If that line is absent, read the repo's `.claude/settings.local.json` for `autoMemoryDirectory`, else `~/.claude/projects/<project>/memory/`. If no directory resolves, say so, point the user at `/setup-memory`, and stop.
 
 ## Step 1 — Memories: what would otherwise be re-derived
 
@@ -96,7 +96,7 @@ Done when a reader who was not in this session could pick the top item and start
 
 Commit the memory directory, so nothing the save wrote is left uncommitted: run `${CLAUDE_SKILL_DIR}/scripts/commit-memory.sh <memory-dir> "<what changed>"`. It commits only that directory, other sessions' memory changes included, on the branch its own repo has checked out, and skips one that git ignores (some team repos keep `.memory/` out of git), outside a repo, or on a detached HEAD. When its output says `push-safe`, run `git -C <memory-dir> push` unless the global rules forbid pushing that branch. Put the script's output line, and any hook message above it, in the report.
 
-Then run `/usr/bin/python3 ~/.claude/hooks/dan-cache-cold-guard.py --disarm` and do what it prints: it removes the idle-save job, so the quit dialog lists only real background work.
+Then run `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --disarm` and do what it prints: it removes the idle-save job, so the quit dialog lists only real background work.
 
 Tell the user which memories you wrote, updated, or deleted, by name, what you judged not worth keeping, and the headline of what `NEXT.md` now says. They should know whether this worked without opening a file.
 

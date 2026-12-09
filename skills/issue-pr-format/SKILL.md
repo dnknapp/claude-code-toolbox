@@ -1,5 +1,5 @@
 ---
-name: dan-issue-pr-format
+name: issue-pr-format
 description: Issue and PR format for a repo with no format skill of its own. Use when filing or retitling a GitHub issue, starting work on one, or writing a PR body and its issue links. Where the project has `gh-issue-pr-format`, use that skill and skip this one.
 ---
 

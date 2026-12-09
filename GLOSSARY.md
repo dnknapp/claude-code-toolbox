@@ -9,7 +9,7 @@ Claude Code's docs say. `writing-for-agents` defines its own vocabulary
 
 **Memory directory**:
 The folder a repo's auto-memory lives in. Here it is `.memory/` inside the
-repo, set per repo by `/dan-setup-memory`, rather than Claude Code's default
+repo, set per repo by `/setup-memory`, rather than Claude Code's default
 under `~/.claude/projects/`.
 _Avoid_: memory folder, memories dir
 
@@ -20,12 +20,12 @@ next session's start.
 _Avoid_: handoff doc, notes, status file
 
 **Run handoff**:
-The file `dan-handoff` writes for a multi-agent run: the state a fresh
+The file `handoff` writes for a multi-agent run: the state a fresh
 orchestrator needs to resume the run with no other context. One per run,
 under `handoffs/` in the memory directory.
 
 **Save**:
-Running `/dan-save-session`: recording new memories and rewriting the session
+Running `/save-session`: recording new memories and rewriting the session
 handoff. Done by hand before `/clear`, or by the idle saver.
 
 **Cold cache**:
@@ -33,7 +33,7 @@ A prompt cache that has expired, an hour after the last message. The next
 message re-sends the whole conversation at twice the input price.
 
 **Cache guard**:
-The `dan-cache-cold-guard.py` hook: in a session past 100k tokens it stops
+The `cache-cold-guard.py` hook: in a session past 100k tokens it stops
 the first message sent to a cold cache, and runs the idle saver.
 
 **Idle saver**:
@@ -119,7 +119,7 @@ differently in a repo that has it.
 
 **Fallback skill**:
 A personal skill that stands in for a dev kit skill in repos without the kit,
-under a name of its own (`dan-issue-pr-format` for `gh-issue-pr-format`), and
+under a name of its own (`issue-pr-format` for `gh-issue-pr-format`), and
 is switched off in repos that have the kit's version.
 
 ## Maintaining the setup

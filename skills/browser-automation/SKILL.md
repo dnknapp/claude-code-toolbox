@@ -1,5 +1,5 @@
 ---
-name: dan-browser-automation
+name: browser-automation
 description: "How to drive Chrome through claude-in-chrome so what you see is real: confirm the tab is awake, give every evaluate a deadline, navigate with the tool, scrub animations to verify. Load at the start of any claude-in-chrome work, and before diagnosing anything animated, measured, or clicked through the browser."
 ---
 

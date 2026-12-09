@@ -5,7 +5,7 @@ input=$(cat)
 
 # Snapshot plan usage and cache state for agents, which can't see either:
 # per-session prompt_cache, plus the account-wide rate_limits (latest wins).
-# Read by ~/.claude/hooks/dan-cache-cold-guard.py.
+# Read by ~/.claude/hooks/cache-cold-guard.py.
 (
     snap_dir="$HOME/.claude/cache-guard"
     mkdir -p "$snap_dir/status"

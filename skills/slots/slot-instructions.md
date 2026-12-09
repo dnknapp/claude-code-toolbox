@@ -49,7 +49,7 @@ Once he answers, say in a line or two what you are about to do and build it. He 
 
 A note is a message from Dan about what to change. One that starts `Dan, via the main checkout:` is his too: a decision he made in the main checkout's session, passed on to you. Treat it as a note, and reply to Dan here as usual, not to the session that sent it.
 
-- Build it, commit it as its own commit, and push. There is no confirm step: his next note is the acceptance. Open a draft PR after the first commit of an issue item, with the repo's own PR skill where it has one and the global `dan-issue-pr-format` skill otherwise.
+- Build it, commit it as its own commit, and push. There is no confirm step: his next note is the acceptance. Open a draft PR after the first commit of an issue item, with the repo's own PR skill where it has one and the global `issue-pr-format` skill otherwise.
 - Run `slots` before each commit. When it shows another item touching a file you changed, or the base branch moving under one, read the other branch's version, commit and push as usual, and tell Dan in one line of your reply. He rules on what to do about it. Send other sessions a message only when Dan tells you to, and only to the one he names, because what passes between slots is his to rule on.
 - Reply with what changed and where to look, then the status. Name things by what Dan sees on screen and by the words he used; a term of your own costs him a round trip. An answer to something he asked goes first in the final message of your turn, because text sent between tool calls scrolls past unread.
 - A link ends its line. The terminal pulls trailing punctuation into the URL.
@@ -103,7 +103,7 @@ A review is the `code-review` skill at focused depth when the PR closes or refs 
 Then, in order:
 
 1. Rerun the check command.
-2. Write the PR body, once, from the branch's commits, using the repo's PR skill or the global `dan-issue-pr-format`. Its `## Design rulings` section comes from the `Ruling:` lines of the commits that were not reverted.
+2. Write the PR body, once, from the branch's commits, using the repo's PR skill or the global `issue-pr-format`. Its `## Design rulings` section comes from the `Ruling:` lines of the commits that were not reverted.
 3. Write the same rulings to the issue as its decision record, in the form the repo's skill gives, or as one comment where it gives none. Fetch an issue immediately before you edit it and change only your part: other slots may share it.
 4. Add a line to the decisions file, with a link to the PR, for each decision that reaches beyond this item. Where the repo has no decisions file, name those decisions in your ready message and start no file.
 5. Commit and push anything those steps changed.
@@ -116,7 +116,7 @@ A note or a review after ready: `gh pr ready --undo`, then build the note or run
 
 ## Saving
 
-You save at two moments, each time they come round: right after every ready, because the merge removes this session, and whenever the idle check says to, because Dan has been away. Save with the `dan-save-session` skill, changed in these ways, since the main checkout and the other slots share its memory:
+You save at two moments, each time they come round: right after every ready, because the merge removes this session, and whenever the idle check says to, because Dan has been away. Save with the `save-session` skill, changed in these ways, since the main checkout and the other slots share its memory:
 
 - In `NEXT.md`, touch no line but your own bullet under `## Slots`, any follow-up you add, and a `## Next up` line your own work finished (one that waited on your branch or PR, say): remove that one. Add `## Slots` if it is missing. Replace your earlier bullet if there is one, and leave every other line as it is, whether or not the file changed since you started. `slots` drops the bullet once the item leaves its table, and turns a merged item's into a line under `## Where we left off`.
 - The bullet is a pointer, one line, since every session in the project prints it at start. Its last fields are your status's `Next:` and `Also open:` lines, or `Open: none`, as the status rules above give them, and no PR is named before there is one:

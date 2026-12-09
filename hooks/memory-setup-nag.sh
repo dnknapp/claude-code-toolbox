@@ -7,7 +7,7 @@
 #    so it doesn't fall back to the slug-derived default path.
 #
 # 2. NAG: when no autoMemoryDirectory is set anywhere, prompt the user to
-#    run /dan-setup-memory to redirect into a visible .memory/ in the repo.
+#    run /setup-memory to redirect into a visible .memory/ in the repo.
 #
 # Both branches are no-op when:
 # - source is not "startup" (skip resume/clear/compact — would be noisy)
@@ -180,7 +180,7 @@ if nxt:
 else:
     visible = (
         summary
-        + "\n\nNo `NEXT.md` yet — run `/dan-save-session` when you finish a session "
+        + "\n\nNo `NEXT.md` yet — run `/save-session` when you finish a session "
         "to record where it left off, and it will show here next time."
     )
 
@@ -212,8 +212,8 @@ import json, os
 repo = os.environ["REPO"]
 msg = (
     "\n\nAuto-memory for `" + repo + "` is going to the default hidden location under `~/.claude/projects/`.\n\n"
-    "- Run `/dan-setup-memory` to redirect it into a visible `.memory/` folder in this repo\n"
-    "- Run `/dan-setup-memory skip` to silence this notice"
+    "- Run `/setup-memory` to redirect it into a visible `.memory/` folder in this repo\n"
+    "- Run `/setup-memory skip` to silence this notice"
 )
 print(json.dumps({"systemMessage": msg}))
 '

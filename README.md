@@ -32,21 +32,21 @@ matches the task, or when you type `/<name>`.
 | `wizard` | Writes an interactive bash script that walks a person through steps only they can do (dashboards, credentials, cutovers). | Nothing. |
 | `writing-for-agents` | How to write a skill, `CLAUDE.md` or `AGENTS.md` that an agent will follow. | Nothing. |
 | `subagent-mechanics` | How to write a subagent definition: description, report contract, tools, model tier. | Nothing. |
-| `dan-save-session` | Saves new auto-memories and rewrites `NEXT.md`, the handoff the next session starts from. | Works best with `dan-setup-memory` and the memory hook. |
-| `dan-handoff` | Writes the handoff file a fresh orchestrator resumes a multi-agent run from. | Used by `parallel-tracks` and the cache guard. |
-| `dan-setup-memory` | Points a repo's auto-memory at `./.memory/` inside the repo, moving any existing memories there. | Type `/dan-setup-memory`. |
-| `dan-audit-memory` | Sweeps a memory directory for stale or wrong memories with a script, then fixes what the evidence supports. | Type `/dan-audit-memory`. |
-| `dan-browser-automation` | Ground rules for driving Chrome through the claude-in-chrome extension, so what Claude sees is real. | claude-in-chrome. |
-| `dan-issue-pr-format` | An issue and PR format. | Nothing; see "Fallback skills". |
-| `dan-project-glossary` | Keeps a project's `GLOSSARY.md` as words get settled. | Nothing; see "Fallback skills". |
+| `save-session` | Saves new auto-memories and rewrites `NEXT.md`, the handoff the next session starts from. | Works best with `setup-memory` and the memory hook. |
+| `handoff` | Writes the handoff file a fresh orchestrator resumes a multi-agent run from. | Used by `parallel-tracks` and the cache guard. |
+| `setup-memory` | Points a repo's auto-memory at `./.memory/` inside the repo, moving any existing memories there. | Type `/setup-memory`. |
+| `audit-memory` | Sweeps a memory directory for stale or wrong memories with a script, then fixes what the evidence supports. | Type `/audit-memory`. |
+| `browser-automation` | Ground rules for driving Chrome through the claude-in-chrome extension, so what Claude sees is real. | claude-in-chrome. |
+| `issue-pr-format` | An issue and PR format. | Nothing; see "Fallback skills". |
+| `glossary` | Keeps a project's `GLOSSARY.md` as words get settled. | Nothing; see "Fallback skills". |
 
 Several of these started as forks of
 [Matt Pocock's skills](https://github.com/mattpocock/skills) and have been
 changed since; `THIRD-PARTY-LICENSES.md` lists them.
 
-**Fallback skills.** `dan-issue-pr-format` and `dan-project-glossary` stand in
+**Fallback skills.** `issue-pr-format` and `glossary` stand in
 for `gh-issue-pr-format` and `project-glossary`, skills that the dev kit ships
-into its projects (see `GLOSSARY.md`). The `dan-skill-fallbacks.py` hook switches each one off in
+into its projects (see `GLOSSARY.md`). The `skill-fallbacks.py` hook switches each one off in
 any project that has the kit's version (`fallback.json` names it). Without
 that hook, they are ordinary skills.
 
@@ -70,12 +70,12 @@ shows how they are wired up.
 
 | Hook | Event | What it does |
 |---|---|---|
-| `dan-memory-setup-nag.sh` | SessionStart | In a repo whose memory lives in the repo, shows `NEXT.md` in the terminal and adds it to Claude's context. In a repo whose memory doesn't, suggests `/dan-setup-memory`. |
-| `dan-status-check-redirect.sh` | UserPromptSubmit | When you ask "where did we leave off?" or similar, tells Claude to check git and the repo before answering from memory. |
-| `dan-cache-cold-guard.py` | UserPromptSubmit, SessionStart, Stop | For sessions past 100k tokens: stops the first message sent after the prompt cache has expired (sending it again goes through), and saves the session with `/dan-save-session` after about 35 idle minutes. Reads plan usage that `statusline.sh` saves. |
-| `dan-skill-fallbacks.py` | SessionStart | Switches off a fallback skill in any project that ships its own version. |
-| `dan-config-behind.sh` | SessionStart | Says when a machine's live config is behind the repo it is deployed from. Only useful with a deploy setup like the private repo's. |
-| `dan-session-save-nudge.sh` | Stop | Not wired up. A size-triggered save prompt, kept for reference. |
+| `memory-setup-nag.sh` | SessionStart | In a repo whose memory lives in the repo, shows `NEXT.md` in the terminal and adds it to Claude's context. In a repo whose memory doesn't, suggests `/setup-memory`. |
+| `status-check-redirect.sh` | UserPromptSubmit | When you ask "where did we leave off?" or similar, tells Claude to check git and the repo before answering from memory. |
+| `cache-cold-guard.py` | UserPromptSubmit, SessionStart, Stop | For sessions past 100k tokens: stops the first message sent after the prompt cache has expired (sending it again goes through), and saves the session with `/save-session` after about 35 idle minutes. Reads plan usage that `statusline.sh` saves. |
+| `skill-fallbacks.py` | SessionStart | Switches off a fallback skill in any project that ships its own version. |
+| `config-behind.sh` | SessionStart | Says when a machine's live config is behind the repo it is deployed from. Only useful with a deploy setup like the private repo's. |
+| `session-save-nudge.sh` | Stop | Not wired up. A size-triggered save prompt, kept for reference. |
 
 `statusline.sh` is a status line showing the directory, git branch, changed
 files, push state, model and effort. `themes/atom-one-dark.json` is a color

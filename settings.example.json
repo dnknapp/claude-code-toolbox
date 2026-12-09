@@ -9,11 +9,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/bin/bash $HOME/.claude/hooks/dan-status-check-redirect.sh"
+            "command": "/bin/bash $HOME/.claude/hooks/status-check-redirect.sh"
           },
           {
             "type": "command",
-            "command": "/usr/bin/python3 $HOME/.claude/hooks/dan-cache-cold-guard.py"
+            "command": "/usr/bin/python3 $HOME/.claude/hooks/cache-cold-guard.py"
           }
         ]
       }
@@ -23,19 +23,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/bin/bash $HOME/.claude/hooks/dan-memory-setup-nag.sh"
+            "command": "/bin/bash $HOME/.claude/hooks/memory-setup-nag.sh"
           },
           {
             "type": "command",
-            "command": "/usr/bin/python3 $HOME/.claude/hooks/dan-cache-cold-guard.py --session-start"
+            "command": "/usr/bin/python3 $HOME/.claude/hooks/cache-cold-guard.py --session-start"
           },
           {
             "type": "command",
-            "command": "/usr/bin/python3 $HOME/.claude/hooks/dan-skill-fallbacks.py"
+            "command": "/usr/bin/python3 $HOME/.claude/hooks/skill-fallbacks.py"
           },
           {
             "type": "command",
-            "command": "/bin/bash $HOME/.claude/hooks/dan-config-behind.sh"
+            "command": "/bin/bash $HOME/.claude/hooks/config-behind.sh"
           }
         ]
       }
@@ -45,7 +45,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/python3 $HOME/.claude/hooks/dan-cache-cold-guard.py --stop"
+            "command": "/usr/bin/python3 $HOME/.claude/hooks/cache-cold-guard.py --stop"
           }
         ]
       }

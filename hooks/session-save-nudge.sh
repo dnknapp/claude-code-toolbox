@@ -146,7 +146,7 @@ fi
 [ "$tier" -gt 0 ] || exit 0
 
 # Once per tier per session.
-marker_dir="${TMPDIR:-/tmp}/dan-session-save"
+marker_dir="${TMPDIR:-/tmp}/session-save-nudge"
 marker="$marker_dir/$SESSION_ID"
 fired=0
 [ -f "$marker" ] && fired=$(cat "$marker" 2>/dev/null || echo 0)
@@ -160,6 +160,6 @@ printf '%s' "$tier" > "$marker" 2>/dev/null || exit 0
 # Keep this to one line. Any exit-2 stderr renders in the user's terminal as a
 # "Stop hook error", so length here is pure noise — and the procedure lives in the
 # skill, which is the single source of truth for it.
-echo 'Before finishing: invoke the `dan-save-session` skill to capture this session'"'"'s handoff.' >&2
+echo 'Before finishing: invoke the `save-session` skill to capture this session'"'"'s handoff.' >&2
 
 exit 2

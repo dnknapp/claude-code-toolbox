@@ -51,7 +51,7 @@ TAIL_BYTES = 4_000_000
 GUARD_DIR = os.path.expanduser("~/.claude/cache-guard")
 CHECK_TAG = "idle-save-check"
 RESUME_TAG = "handoff-resume"
-HOOK = "/usr/bin/python3 ~/.claude/hooks/dan-cache-cold-guard.py"
+HOOK = "/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py"
 # An idle check's reply becomes the session's last message, and a background session's job list
 # shows it as the status, so it repeats the open questions of the status footer every reply ends
 # with (global CLAUDE.md) instead of burying them under "ok". The Stop-hook arming turn says
@@ -373,7 +373,7 @@ def scan(lines):
                 if not isinstance(c, dict) or c.get("type") != "tool_use":
                     continue
                 name, inp = c.get("name"), c.get("input") or {}
-                if name == "Workflow" or (name == "Skill" and inp.get("skill") in ("parallel-tracks", "dan-handoff")):
+                if name == "Workflow" or (name == "Skill" and inp.get("skill") in ("parallel-tracks", "handoff")):
                     orchestrating = True
                 if name == "SendMessage" and inp.get("to") in agents:
                     agents[inp["to"]] = ("running", ts)
@@ -501,13 +501,13 @@ def check(path):
                     f"{fmt_minutes(STUCK_MINUTES)} ({', '.join(sorted(running))}); record them as in flight.")
         print(
             f"SAVE (orchestrator run): idle {fmt_minutes(idle)}; the prompt cache goes cold within the hour."
-            f"{note}{notes} The user is away, so wait on no answer: invoke the dan-handoff skill to bring this "
+            f"{note}{notes} The user is away, so wait on no answer: invoke the handoff skill to bring this "
             f"run's handoff file up to date. {tail}"
         )
     else:
         print(
             f"SAVE: idle {fmt_minutes(idle)}; the prompt cache goes cold within the hour.{notes} "
-            "The user is away, so wait on no answer: invoke the dan-save-session skill now and "
+            "The user is away, so wait on no answer: invoke the save-session skill now and "
             f"record any open questions in NEXT.md as well. {tail}"
         )
 

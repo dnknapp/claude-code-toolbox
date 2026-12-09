@@ -28,7 +28,7 @@ case "$input" in
 esac
 
 REPO="$HOME/Sites/sandbox/claude-tools"
-STATE_DIR="$HOME/.claude/dan-config-behind"
+STATE_DIR="$HOME/.claude/config-behind"
 FETCH_EVERY=3600
 lines=()
 

@@ -1,5 +1,5 @@
 ---
-name: dan-project-glossary
+name: glossary
 description: Shared vocabulary for a project, kept in its glossary as words get settled. Load when a word is carrying two meanings, when the user asks what a term means, when you are about to give something a name of your own, when a rename is decided, when you are handed a project's creative brief or other founding document, or before editing a GLOSSARY.md or CONTEXT.md.
 ---
 

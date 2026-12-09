@@ -3,7 +3,7 @@
 These skills started as forks of Matt Pocock's skills
 (https://github.com/mattpocock/skills) and have been changed since:
 `code-review`, `diagnosing-bugs`, `grilling`, `prototype`, `research`,
-`wizard`, `writing-for-agents` and `dan-project-glossary` (from his
+`wizard`, `writing-for-agents` and `glossary` (from his
 `domain-modeling`). They are used under this license:
 
 ```

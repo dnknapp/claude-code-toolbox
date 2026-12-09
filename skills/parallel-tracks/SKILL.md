@@ -34,7 +34,7 @@ Effort: `track-implementer` pins none, so a track runs at the session's effort u
 
 ## 2a. Budget the wave
 
-Before each dispatch, run `/usr/bin/python3 ~/.claude/hooks/dan-cache-cold-guard.py --usage` for the plan's 5-hour and weekly usage; its 5-hour % is the wave's *before*. A wave's cost is its *after* minus *before*, from the run file's wave log. Budget from the last wave with a measured cost; a wave whose 5-hour window reset mid-flight has none. With no wave measured yet, dispatch and measure. When current usage plus that cost would pass 90% before the window resets, pause at this boundary instead, per the dan-handoff skill's usage-limit section. A wave cut off by the limit mid-flight loses more than the wait costs.
+Before each dispatch, run `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --usage` for the plan's 5-hour and weekly usage; its 5-hour % is the wave's *before*. A wave's cost is its *after* minus *before*, from the run file's wave log. Budget from the last wave with a measured cost; a wave whose 5-hour window reset mid-flight has none. With no wave measured yet, dispatch and measure. When current usage plus that cost would pass 90% before the window resets, pause at this boundary instead, per the handoff skill's usage-limit section. A wave cut off by the limit mid-flight loses more than the wait costs.
 
 ## 3. Dispatch
 
@@ -72,4 +72,4 @@ Commit once the review pass is settled. Implementers never commit, so git is you
 
 Report to the user: per-track status table (track, tier used, escalations, status, files, commit), review-pass summary, the PR link, and anything BLOCKED or unresolved.
 
-Close every wave by running the usage command again for the wave's *after*, then invoking the dan-handoff skill: the run file gets the wave's results and both measured percentages, so the next wave, or a fresh orchestrator, budgets from it.
+Close every wave by running the usage command again for the wave's *after*, then invoking the handoff skill: the run file gets the wave's results and both measured percentages, so the next wave, or a fresh orchestrator, budgets from it.

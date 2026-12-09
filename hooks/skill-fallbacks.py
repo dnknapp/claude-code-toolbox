@@ -2,7 +2,7 @@
 """SessionStart hook: switch a fallback skill off in a project that has its own.
 
 A fallback skill is a personal skill that stands in for a project skill in the
-repos that ship none (dan-issue-pr-format for the dev kit's gh-issue-pr-format).
+repos that ship none (issue-pr-format for the dev kit's gh-issue-pr-format).
 It names that skill as `yieldsTo` in a fallback.json beside its SKILL.md.
 
 WHY A SETTING AND NOT A SHARED NAME:

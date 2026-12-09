@@ -1,11 +1,11 @@
 ---
-name: dan-handoff
+name: handoff
 description: Write or update an orchestrator run's handoff file — the durable state a fresh orchestrator resumes from with no other context. Use at every wave boundary of /parallel-tracks or a Workflow run, when pausing for the plan usage limit, when the idle saver asks for it, and when resuming a paused run.
 ---
 
 A **run file** is the handoff between orchestrator sessions: the reader is a fresh agent holding nothing but this file and the repo. It is not NEXT.md, which is the user's short checklist; a run gets one line there, pointing here.
 
-Plan usage, cache state and the local clock come from `/usr/bin/python3 ~/.claude/hooks/dan-cache-cold-guard.py --usage` (agents can't see the first two otherwise). Run it at the start of every update: every time you write into the run file comes from its `Now` line.
+Plan usage, cache state and the local clock come from `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --usage` (agents can't see the first two otherwise). Run it at the start of every update: every time you write into the run file comes from its `Now` line.
 
 ## Write or update the run file
 
@@ -56,7 +56,7 @@ Done when a fresh orchestrator holding only this file and the repo could dispatc
 
 **Point NEXT.md at it.** Re-read `<memory-dir>/NEXT.md` off disk, then keep exactly one line for this run under "Next up", replacing any earlier line for the same run and leaving every other line as it is: `- [ ] Resume run <name> (<status>) — handoffs/<file>`.
 
-**When the status is `done`,** run `/usr/bin/python3 ~/.claude/hooks/dan-cache-cold-guard.py --disarm` and do what it prints, so the idle-save job stops showing in the quit dialog as background work.
+**When the status is `done`,** run `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --disarm` and do what it prints, so the idle-save job stops showing in the quit dialog as background work.
 
 ## Pause for the usage limit
 
