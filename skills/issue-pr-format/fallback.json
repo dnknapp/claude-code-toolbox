@@ -1,4 +1,4 @@
 {
   "yieldsTo": "gh-issue-pr-format",
-  "kit": { "path": "skills/gh-issue-pr-format/SKILL.md", "mode": "port", "portedFrom": "0263656" }
+  "kit": { "path": "skills/gh-issue-pr-format/SKILL.md", "mode": "port", "portedFrom": "7f80cd1" }
 }

@@ -1,6 +1,6 @@
 ---
 name: issue-pr-format
-description: Issue and PR format for a repo with no format skill of its own. Use when filing or retitling a GitHub issue, starting work on one, or writing a PR body and its issue links. Where the project has `gh-issue-pr-format`, use that skill and skip this one.
+description: Issue and PR format for a repo with no format skill of its own. Use when filing or retitling a GitHub issue, starting work on one, writing a PR body and its issue links, or marking a PR ready. Where the project has `gh-issue-pr-format`, use that skill and skip this one.
 ---
 
 # GitHub issue & PR format
@@ -41,7 +41,7 @@ code should understand the issue from the title alone.
 
 A **GitHub label**, never a title prefix. Use the priority labels the repo
 already has, in its spelling, one per issue; where it has none, leave priority
-off. Leave it unset too when it's genuinely unknown — `high` is a judgement,
+off. Leave it unset too when it's genuinely unknown — `high` is a judgment,
 not a safe default.
 
 ## Related issues
@@ -150,6 +150,34 @@ the repo calls it):
 
 An integration or infra merge that genuinely relates to no issue says
 `None — integration merge only`.
+
+## Ticking acceptance criteria
+
+The issue's checklist is the record of what shipped, and a `Closes` keyword
+closes the issue without touching it. Tick the boxes when the work is
+verified, not at merge, because nobody is present at merge: before you open
+the PR for review or mark it ready, and before opening a draft whose work is
+finished.
+
+- **Tick each criterion of every `Closes` issue that the PR meets and that you
+  checked.** Fetch the body immediately before the edit and change only the
+  boxes, since other sessions edit the same issues. Use the REST call;
+  `gh issue edit` fails in repos linked to a classic Project. `--jq` adds a
+  newline to the body it prints, and the `jq` line takes it back off, so
+  ticking leaves the rest of the body byte for byte. If the fetch fails, stop:
+  the file then holds GitHub's error, which the PATCH would make the body.
+
+  ```bash
+  gh api repos/<owner>/<repo>/issues/<n> --jq .body > /tmp/issue-<owner>-<repo>-<n>.md
+  # tick the met boxes in /tmp/issue-<owner>-<repo>-<n>.md, nothing else
+  jq -Rs '{body: (if endswith("\n") then .[:-1] else . end)}' /tmp/issue-<owner>-<repo>-<n>.md | gh api -X PATCH repos/<owner>/<repo>/issues/<n> --input -
+  ```
+
+- **A criterion the PR doesn't meet stays unticked**, and the issue becomes
+  `Refs #N — <what's left>` rather than `Closes`.
+- **A criterion dropped for good** (the requester or a design decision ruled
+  it out) stays unticked, the issue stays `Closes`, and the PR's Summary says
+  why. It is not ticked as if built. Work left for later is the bullet above.
 
 ## PR body structure
 
