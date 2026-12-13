@@ -94,7 +94,7 @@ Done when a reader who was not in this session could pick the top item and start
 
 ## Step 3 — Commit and report
 
-Commit the memory directory, so nothing the save wrote is left uncommitted: run `${CLAUDE_SKILL_DIR}/scripts/commit-memory.sh <memory-dir> "<what changed>"`. It commits only that directory, other sessions' memory changes included, on the branch its own repo has checked out, and skips one that git ignores (some team repos keep `.memory/` out of git), outside a repo, or on a detached HEAD. When its output says `push-safe`, run `git -C <memory-dir> push` unless the global rules forbid pushing that branch. Put the script's output line, and any hook message above it, in the report.
+Commit the memory directory, so nothing the save wrote is left uncommitted: run `${CLAUDE_SKILL_DIR}/scripts/commit-memory.sh <memory-dir> "<what changed>"`. It commits only that directory, other sessions' memory changes included, on the branch its own repo has checked out, and skips one that git ignores (some team repos keep `.memory/` out of git), outside a repo, or on a detached HEAD. It then pushes the branch, `main` and `dev` included, when every change it would push is inside the memory directory, because Dan wants a save to leave nothing unpushed; when its line says the push was held back or failed, report the line and don't push by hand: the script holds back anything it can't prove is memory only. Put the script's output line, and any hook message above it, in the report.
 
 Then run `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --disarm` and do what it prints: it removes the idle-save job, so the quit dialog lists only real background work.
 
