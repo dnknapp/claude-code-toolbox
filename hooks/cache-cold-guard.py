@@ -45,7 +45,12 @@ STUCK_MINUTES = 120        # subagents silent this long are treated as stuck
 KEEP_WARM_MINUTES = 180    # keep a session warm for its background sessions this long without the user:
                            # a cold restart (2x write) costs about as much as 3h of idle checks (0.1x reads)
 ORCHESTRATOR_AGENTS = 5    # this many subagent launches marks a session as orchestrating
-CLAUDE_BIN = os.path.expanduser("~/.local/bin/claude")  # the `claude` on PATH may be a wrapper (cmux) whose subcommands fail
+# The `claude` on PATH may be a wrapper (cmux) whose subcommands fail. ~/.claude/bin/claude is the
+# devbox phone-session wrapper, which keeps a phone session's environment out of a daemon
+# `claude agents` would start; the box only, since it execs ~/.local/bin/claude.
+_CANDIDATES = (("~/.claude/bin/claude",) if sys.platform.startswith("linux") else ()) + ("~/.local/bin/claude",)
+CLAUDE_BIN = next((p for p in map(os.path.expanduser, _CANDIDATES) if os.path.exists(p)),
+                  os.path.expanduser("~/.local/bin/claude"))
 MIN_CONTEXT_TOKENS = 100_000
 TAIL_BYTES = 4_000_000
 GUARD_DIR = os.path.expanduser("~/.claude/cache-guard")
