@@ -8,10 +8,15 @@ message of a phone session starts one, with that message as its task, and this s
 told to reply in one line with the name to open. Later messages stay here, and so does a
 first message that is a slash command, which only runs where it is typed.
 
-Detection: Remote Control sets CLAUDE_CODE_BRIDGE_CHILD_START_DIR in the sessions it starts
-(Claude Code 2.1.346, not a documented interface). A background session never has it, even
-under a daemon that inherited a phone session's environment; CLAUDE_CODE_SESSION_KIND=bg is
-checked as well. Everywhere else, the Mac included, this hook exits at once.
+Detection: a session Remote Control starts runs with CLAUDE_CODE_ENVIRONMENT_KIND=bridge, and
+its hooks see that (Claude Code 2.1.346, not a documented interface). The session also has
+CLAUDE_CODE_BRIDGE_CHILD_START_DIR, but Claude Code keeps it out of the environment hooks get,
+so it is accepted and never required. A background session under a daemon that inherited a
+phone session's environment carries ENVIRONMENT_KIND=bridge too, so three checks stop it: the
+transcript a phone session's hooks get sits under `<id>/remote-control/`, where a background
+session's never does (the box's transcripts, 2026-12-14); CLAUDE_CODE_SESSION_KIND=bg, not
+confirmed to reach hooks; and the note this hook writes, which every session it starts gets
+in its first message. Everywhere else, the Mac included, this hook exits at once.
 
 The background session is started through ~/.claude/bin/claude where it exists: a wrapper
 that strips the phone session's environment and puts the daemon in its own systemd scope,
@@ -76,9 +81,18 @@ def claim(sid):
         return False
 
 
+def phone_env():
+    return (os.environ.get("CLAUDE_CODE_ENVIRONMENT_KIND") == "bridge"
+            or bool(os.environ.get("CLAUDE_CODE_BRIDGE_CHILD_START_DIR")))
+
+
+def phone_transcript(path):
+    return f"{os.sep}remote-control{os.sep}" in path
+
+
 def main():
     # The box only: on the Mac nobody asked for it, and there is no systemd scope to start it in.
-    if not sys.platform.startswith("linux") or not os.environ.get("CLAUDE_CODE_BRIDGE_CHILD_START_DIR"):
+    if not sys.platform.startswith("linux") or not phone_env():
         return
     if os.environ.get("CLAUDE_CODE_SESSION_KIND") == "bg":
         return
@@ -88,9 +102,15 @@ def main():
         return
     sid = re.sub(r"[^A-Za-z0-9_-]", "", str(data.get("session_id") or ""))
     prompt = data.get("prompt") or ""
+    transcript = str(data.get("transcript_path") or "")
     if not sid or not prompt.strip() or prompt.lstrip().startswith("/"):
         return
-    if replied_before(data.get("transcript_path") or "") or not claim(sid):
+    if not phone_transcript(transcript):
+        return
+    # A session this hook started: its first message holds the note, wherever Claude Code puts it.
+    if NOTE[:40] in prompt:
+        return
+    if replied_before(transcript) or not claim(sid):
         return
 
     name = name_for(prompt)
