@@ -7,7 +7,12 @@ main checkout, with its own dev server and its own background Claude Code sessio
   slots start 238 --resume  a stopped item's old session woken with its whole conversation instead
   slots start pr 473        the same, for a PR
   slots start 563+512       two issues in one item
-  slots start 238 "note"    with a direction line for the session
+  slots start 238 a note    with a direction line for the session. Typed at a terminal, a start
+                            of one item with no direction asks for one on its own line, where any
+                            character is safe. On the command line it runs to the end of the line,
+                            flags included; its first word can't be a number. Quote it (two words
+                            or more) to name another item or a flag after it. The shell reads it
+                            first: an apostrophe needs it in double quotes
   slots start 238 240 126   three separate items
   slots start 238 --base B  a new issue item branched from B, another item's branch, instead of
                             the project's base; its PR targets B
@@ -32,6 +37,7 @@ import http.client
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import socket
@@ -1036,16 +1042,31 @@ def create_pr_item(proj, number, items):
 
 
 def parse_specs(args):
-    """`238`, `563+512`, `pr 473`, each optionally followed by a direction line in quotes."""
-    specs, i, loose = [], 0, False
+    """`238`, `563+512`, `pr 473`, each optionally followed by a direction line, and the
+    flags `--resume` and `--base <branch>`. Returns (specs, base, resume).
+
+    An unquoted direction runs to the end of the line after its first word, numbers, the word
+    PR and anything that looks like a flag included: `slots start 139 review this PR against 135`
+    is one item. Its first word can't be a number or `pr <n>`, which start another item. Only a
+    quoted direction of two words or more, which arrives as one word with spaces in it, can be
+    followed by another item or a flag: `slots start 238 "keep them at 24 px" 240`.
+    """
+    specs, base, resume, i, loose = [], None, False, 0, False
     while i < len(args):
         a = args[i]
         number = re.fullmatch(r"#?\d+(\+#?\d+)*", a)
-        if (number or a.lower() == "pr") and loose:
-            # `238 keep them at 24 px`: is 24 an issue? Quoted, the direction is one word of the command line.
-            raise Fail(f"{a!r} follows a direction that is not in quotes, so it could be part of it or another item. "
-                       "Put the direction in quotes: `slots start 238 \"keep them at 24 px\" 240`.")
-        if a.lower() == "pr" and i + 1 < len(args) and re.fullmatch(r"#?\d+", args[i + 1]):
+        if loose:
+            # Dan types his direction unquoted, and it mentions PRs, issue numbers and flags.
+            specs[-1]["direction"] = (specs[-1]["direction"] + " " + " ".join(args[i:])).strip()
+            break
+        if a == "--resume":
+            resume = True
+        elif a == "--base":
+            if i + 1 >= len(args):
+                raise Fail("--base needs a branch name: `slots start 238 --base issue-200-first-part`.")
+            base = args[i + 1]
+            i += 1
+        elif a.lower() == "pr" and i + 1 < len(args) and re.fullmatch(r"#?\d+", args[i + 1]):
             specs.append({"kind": "pr", "numbers": [int(args[i + 1].lstrip("#"))], "direction": ""})
             i += 1
         elif number:
@@ -1056,7 +1077,7 @@ def parse_specs(args):
         else:
             raise Fail(f"expected an issue number or `pr <number>` first, got {a!r}.")
         i += 1
-    return specs
+    return specs, base, resume
 
 
 def start_one(proj, spec, items, queue, sess, base=None, resume=False):
@@ -1105,16 +1126,58 @@ def start_one(proj, spec, items, queue, sess, base=None, resume=False):
     return item
 
 
+def read_line(prompt):
+    """One line from Dan at the terminal. readline, where Python has it, edits the line itself,
+    so a long dictated line is not cut at the terminal's own line limit, and a bracketed paste
+    keeps its newlines in the line. Lines pasted without it are taken too: left unread, they
+    would reach the shell as commands once the script exits."""
+    try:
+        import readline  # noqa: F401  (imported for its effect on input())
+    except ImportError:
+        pass
+    try:
+        text = input(prompt)
+    except EOFError:
+        say()
+        return ""
+    while select.select([sys.stdin], [], [], 0.1)[0]:
+        more = os.read(sys.stdin.fileno(), 65536).decode("utf-8", "replace")
+        if not more:
+            break
+        text += "\n" + more
+    return " ".join(line.strip() for line in text.splitlines() if line.strip())
+
+
+def ask_direction(proj, specs, read=read_line):
+    """`slots start 238` typed at a terminal asks Dan for a direction on its own line, where the
+    shell can't eat an apostrophe. It asks only for a start of one item with no direction yet,
+    from the command line or the queue, whose session is not already running; run by an agent,
+    or for several items, it asks nothing, and each slot's opener asks instead.
+    Returns the item it asked about, or None, and the answer."""
+    if read is read_line and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None, ""
+    queue = read_queue(proj)
+    spec = specs[0] if len(specs) == 1 else (queue["entries"][0] if not specs and queue["entries"] else None)
+    if not spec or spec["direction"]:
+        return None, ""
+    queued = next((q for q in queue["entries"] if set(spec["numbers"]) & set(q["numbers"])), None)
+    if queued and queued["direction"]:
+        return None, ""
+    items = find_items(proj)
+    item = next((it for n in spec["numbers"] for it in [find_item(items, n)] if it), None)
+    if item and session_running(item, sessions()):
+        return None, ""
+    label = ("PR #" if spec["kind"] == "pr" else "#") + "+".join(map(str, spec["numbers"]))
+    return spec, read(f"{label}: anything to add for the slot? Type or dictate it, or press Enter for nothing.\n> ")
+
+
 def cmd_start(proj, args):
-    base = None
-    if "--base" in args:
-        i = args.index("--base")
-        if i + 1 >= len(args):
-            raise Fail("--base needs a branch name: `slots start 238 --base issue-200-first-part`.")
-        base, args = args[i + 1], args[:i] + args[i + 2:]
-    resume = "--resume" in args
-    args = [a for a in args if a != "--resume"]
-    specs = parse_specs(args)
+    specs, base, resume = parse_specs(args)
+    asked_about, asked = ask_direction(proj, specs)
+    if asked_about and not specs:
+        # Dan answered about the queue's head as it was. Start that item by its numbers, even if the
+        # queue changed while he typed; start_one still takes its grouping from the queue.
+        specs = [{"kind": asked_about["kind"], "numbers": asked_about["numbers"], "direction": ""}]
     failed = False
     with Lock(proj):
         queue = read_queue(proj)
@@ -1122,6 +1185,8 @@ def cmd_start(proj, args):
             if not queue["entries"]:
                 raise Fail("nothing is queued. `slots start 238` starts an issue, `slots start pr 473` a PR.")
             specs = [queue["entries"][0]]
+        if asked:
+            specs[0] = dict(specs[0], direction=asked)
         say(f"fetching {proj['remote']}")
         git(proj["main"], "fetch", "--quiet", "--prune", proj["remote"], check=False, timeout=90)
         items, sess = find_items(proj), sessions()

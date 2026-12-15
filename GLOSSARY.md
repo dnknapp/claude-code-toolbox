@@ -103,8 +103,8 @@ A project's own folder, where the main session runs and beside which the
 slots' folders sit.
 
 **Direction line**:
-The user's own words, quoted after the item number in `slots start`, passed
-verbatim to the slot as its brief.
+The user's own words, typed after the item number in `slots start` or at the
+question it asks in a terminal, passed verbatim to the slot as its brief.
 
 **Opener**:
 A slot session's first message: what the item asks, the problem behind it,

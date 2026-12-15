@@ -19,7 +19,7 @@ Four jobs, one command each. Keep them apart when you describe them: Dan once re
 
 - A stopped item starts again in a new session, handed the old session's last message, its saved `## Slots` bullet and the branch. When Dan says "resume 41" or "pick up 41", that is this plain start. Add `--resume` (`slots start 41 --resume`) only when he asks for the old session or its conversation back: it wakes the old session with its whole history.
 - Run exactly what he named. Starting an item is always his call, so a finished item is a break for him and never a cue to start the next.
-- A direction line is his words, verbatim, in quotes after the number: `slots start 41 "keep them at 12px"`. Write none for him. With none, the slot's opener asks.
+- A direction line is his words, verbatim, in quotes after the number: `slots start 41 "keep them at 12px"`. Write none for him. With none, the slot's opener asks. When he types `slots start 41` in a terminal himself, the script asks him for one on its own line; run by you, it never asks.
 - Show him the output as printed, in a code block. The table is derived on demand from git, GitHub and the session list, so it is the answer to "where is everything".
 - When `clear` or the cleanup after a merge refuses, pass on what it says and stop there. It refuses for one of three reasons, and its message says which:
   - Work would be lost. What happens to that work is Dan's decision.
