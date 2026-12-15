@@ -119,7 +119,7 @@ A note or a review after ready: `gh pr ready --undo`, then build the note or run
 You save at two moments, each time they come round: right after every ready, because the merge removes this session, and whenever the idle check says to, because Dan has been away. Save with the `save-session` skill, changed in these ways, since the main checkout and the other slots share its memory:
 
 - In `NEXT.md`, touch no line but your own bullet under `## Slots`, any follow-up you add, and a `## Next up` line your own work finished (one that waited on your branch or PR, say): remove that one. Add `## Slots` if it is missing. Replace your earlier bullet if there is one, and leave every other line as it is, whether or not the file changed since you started. `slots` drops the bullet once the item leaves its table, and turns a merged item's into a line under `## Where we left off`.
-- The bullet is a pointer, one line, since every session in the project prints it at start. Its last fields are your status's `Next:` and `Also open:` lines, or `Open: none`, as the status rules above give them, and no PR is named before there is one:
+- The bullet is a pointer, one line, since every session in the project gets `NEXT.md` in its context at start, and Dan reads the list when he asks for it. Its last fields are your status's `Next:` and `Also open:` lines, or `Open: none`, as the status rules above give them, and no PR is named before there is one:
   - `- #41 legend swatches · PR #90 ready · Dan said done 11-12, decision record on #41 · Open: none`
   - `- #42 header · PR #91 draft · nav built, contrast next · Next: keep the 2px rule? I'd keep it · Also open: swatch size`
 

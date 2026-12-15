@@ -70,9 +70,9 @@ shows how they are wired up.
 
 | Hook | Event | What it does |
 |---|---|---|
-| `memory-setup-nag.sh` | SessionStart | In a repo whose memory lives in the repo, shows `NEXT.md` in the terminal and adds it to Claude's context. In a repo whose memory doesn't, suggests `/setup-memory`. |
+| `memory-setup-nag.sh` | SessionStart | In a repo whose memory lives in the repo, adds `NEXT.md` to Claude's context and shows one line offering its to-do list. In a repo whose memory doesn't, suggests `/setup-memory`. |
 | `status-check-redirect.sh` | UserPromptSubmit | When you ask "where did we leave off?" or similar, tells Claude to check git and the repo before answering from memory. |
-| `cache-cold-guard.py` | UserPromptSubmit, SessionStart, Stop | For sessions past 100k tokens: stops the first message sent after the prompt cache has expired (sending it again goes through), and saves the session with `/save-session` after about 35 idle minutes. Reads plan usage that `statusline.sh` saves. |
+| `cache-cold-guard.py` | UserPromptSubmit, SessionStart, Stop | For sessions past 100k tokens: stops the first message sent after the prompt cache has expired (sending it again goes through; in a background session on the box it lets the message through and the reply says what it cost), and saves the session with `/save-session` after about 35 idle minutes. Reads plan usage that `statusline.sh` saves. |
 | `phone-handoff.py` | UserPromptSubmit | On Linux, in a session started by `claude remote-control` (from the phone app), hands the first message to a `claude --bg` session in the same folder, which has the artifact and Chrome tools a Remote Control session lacks, and has the first session reply with its name. It runs `~/.claude/bin/claude` when you have a wrapper there, else `claude`. Elsewhere it exits at once. |
 | `skill-fallbacks.py` | SessionStart | Switches off a fallback skill in any project that ships its own version. |
 | `config-behind.sh` | SessionStart | Says when a machine's live config is behind the repo it is deployed from. Only useful with a deploy setup like the private repo's. |

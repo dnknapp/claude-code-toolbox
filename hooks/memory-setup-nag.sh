@@ -2,9 +2,9 @@
 # SessionStart hook with two branches for auto-memory:
 #
 # 1. LOAD: when autoMemoryDirectory resolves to a path in any settings layer,
-#    emit a systemMessage naming the resolved directory and the contents of
-#    MEMORY.md (capped at 200 lines). Gives the assistant a startup signal
-#    so it doesn't fall back to the slug-derived default path.
+#    give the assistant the resolved directory and NEXT.md as context, so it
+#    doesn't fall back to the slug-derived default path, and show the user one
+#    line offering the NEXT.md to-do list.
 #
 # 2. NAG: when no autoMemoryDirectory is set anywhere, prompt the user to
 #    run /setup-memory to redirect into a visible .memory/ in the repo.
@@ -35,10 +35,9 @@ except Exception:
     pass' 2>/dev/null)
 
 # The LOAD branch runs on startup AND on clear/resume/compact: after a /clear the
-# context is wiped, and without a re-inject the index and NEXT.md are gone for the
-# rest of that session — which kills the passive recall the index exists for. Only
-# `startup` gets a visible systemMessage though; re-printing NEXT.md on every clear
-# would be the noise this redesign removed.
+# context is wiped, and without a re-inject NEXT.md is gone for the rest of that
+# session. Only `startup` gets the visible one-line note; repeating it on every
+# clear would be noise.
 case "$source_field" in
     startup)               VISIBLE=1 ;;
     clear|resume|compact)  VISIBLE=0 ;;
@@ -96,17 +95,18 @@ done
 
 # LOAD branch. Two audiences, deliberately different payloads:
 #
-#   additionalContext (model only) — resolved path + full MEMORY.md index +
-#     NEXT.md. The index is what makes passive recall work, so it stays.
+#   additionalContext (model only) — resolved path + NEXT.md. Claude Code loads
+#     the MEMORY.md index itself (see "model-facing" below).
 #
-#   systemMessage (terminal, user reads this) — NEXT.md only, plus a one-line
-#     memory summary. The index is NOT repeated here: it was 10KB in the larger
-#     repos, which both tripped the hook-output truncation cap and printed a
-#     wall of text nobody reads. Continuity beats inventory at startup.
+#   systemMessage (user reads this) — one line offering the NEXT.md to-do list,
+#     not the list itself. The Claude app's view of a box session prefixes every
+#     line of a systemMessage with "SessionStart:startup says:" and renders no
+#     markdown, so the 40 lines shown before (found 2026-12-14) were unreadable
+#     on the phone, and the list isn't needed at the top of every session.
 if [ -n "$resolved_dir_json" ]; then
     DIR_JSON="$resolved_dir_json" REPO_ROOT="$repo_root" VISIBLE="$VISIBLE" \
     /usr/bin/python3 -c '
-import json, os
+import json, os, re
 
 raw = os.environ["DIR_JSON"]
 try:
@@ -138,16 +138,6 @@ def clamp(text, cap):
     return "\n".join(lines)
 
 
-# Memory files, excluding the index and the continuity file.
-try:
-    count = len([
-        f for f in os.listdir(mem_dir)
-        if f.endswith(".md") and f not in ("MEMORY.md", "NEXT.md")
-    ])
-except Exception:
-    count = 0
-
-index = read("MEMORY.md").strip()
 nxt = read("NEXT.md").strip()
 
 
@@ -166,23 +156,23 @@ ctx = [header]
 if nxt:
     ctx.append("Session continuity (`NEXT.md`) — where the last session left off:\n\n"
                + clamp(nxt, 120))
+    if os.environ.get("VISIBLE") == "1":
+        ctx.append("The user saw only a one-line note offering this to-do list, not the list. "
+                   "When they ask for it, show them its Next up and Watch out sections.")
 context_msg = "\n\n".join(ctx)
 
 # --- user-facing ---
-if index:
-    summary = "%d memor%s at `%s`" % (
-        count, "y" if count == 1 else "ies", mem_dir,
-    )
-else:
-    summary = "No MEMORY.md index yet at `%s`" % mem_dir
+# One line: the Claude app shows each line of a systemMessage with its own prefix.
 if nxt:
-    visible = clamp(nxt, 40) + "\n\n---\n" + summary
+    items = len(re.findall(r"^\s*- \[ \]", nxt, re.M))
+    when = re.search(r"^_Updated ([0-9]{4}-[0-9]{2}-[0-9]{2})", nxt, re.M)
+    facts = ["%s open item%s" % (items or "no", "" if items == 1 else "s")]
+    if when:
+        facts.append("updated " + when.group(1))
+    visible = ("To-do list saved in `NEXT.md`" + (" (" + ", ".join(facts) + ")" if facts else "")
+               + ". Want to see it, or do you already know what you are working on?")
 else:
-    visible = (
-        summary
-        + "\n\nNo `NEXT.md` yet — run `/save-session` when you finish a session "
-        "to record where it left off, and it will show here next time."
-    )
+    visible = "No `NEXT.md` to-do list yet: `/save-session` at the end of a session starts one."
 
 out = {
     "hookSpecificOutput": {

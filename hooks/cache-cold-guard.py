@@ -5,8 +5,11 @@
 #
 # Modes:
 #   (no args)        UserPromptSubmit hook. Blocks the first message of a cold,
-#                    large session once (a resend passes), and arms the idle
-#                    saver when a session first passes MIN_CONTEXT_TOKENS.
+#                    large session once (a resend passes); in a `claude --bg`
+#                    session, where the Claude app would show the block as
+#                    nothing, lets it through and has the reply say what it
+#                    cost. Arms the idle saver when a session first passes
+#                    MIN_CONTEXT_TOKENS, except in a phone session.
 #   --stop           Stop hook. Arms the idle saver when a turn ends past
 #                    MIN_CONTEXT_TOKENS and the prompt hook didn't: a session
 #                    that crosses 100k inside one turn and then idles, or a
@@ -208,6 +211,48 @@ def cold_estimate(session_id, lines):
     return idle >= IDLE_MINUTES, idle, recache
 
 
+def phone_session(path):
+    """A session started from the Claude phone app (Remote Control). Its hooks get
+    CLAUDE_CODE_ENVIRONMENT_KIND=bridge and a transcript under `<id>/remote-control/`; a
+    background session under a daemon that inherited a phone session's environment has the
+    variable but a flat transcript (see phone-handoff.py)."""
+    return (os.environ.get("CLAUDE_CODE_ENVIRONMENT_KIND") == "bridge"
+            and f"{os.sep}remote-control{os.sep}" in (path or ""))
+
+
+def background_session():
+    """True in a `claude --bg` session on the box: one of the hook's ancestors is the daemon's
+    `claude bg-pty-host` process (Claude Code 2.1.346; hooks don't get CLAUDE_CODE_SESSION_KIND).
+    There every session reaches the Claude app (remoteControlAtStartup), and the app shows a
+    background session's blocked message as nothing at all (found 2026-12-14). On the Mac no
+    session reaches the app, so a background session keeps the block. CACHE_GUARD_SESSION=bg or
+    terminal overrides, for the tests."""
+    forced = os.environ.get("CACHE_GUARD_SESSION")
+    if forced:
+        return forced == "bg"
+    if not sys.platform.startswith("linux"):
+        return False
+    pid = os.getppid()
+    for _ in range(12):
+        try:
+            out = subprocess.run(["ps", "-o", "ppid=,args=", "-p", str(pid)], capture_output=True,
+                                 text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if not out:
+            return False
+        ppid, _, args = out.partition(" ")
+        # The process is `claude bg-pty-host --bg-pty-host <socket> ...`: match the subcommand
+        # word, not the string anywhere, which a command that only mentions it would also hold.
+        words = args.split()
+        if len(words) > 1 and os.path.basename(words[0]) == "claude" and words[1] == "bg-pty-host":
+            return True
+        if not ppid.strip().isdigit() or int(ppid) <= 1:
+            return False
+        pid = int(ppid)
+    return False
+
+
 def hook():
     data = json.load(sys.stdin)
     prompt = data.get("prompt", "").lstrip()
@@ -224,6 +269,8 @@ def hook():
         return
     state = load_state(sid)
     cold, idle, recache = cold_estimate(sid, lines)
+    phone = phone_session(path)
+    passed_cold = False
 
     # Cold guard: block once per idle period; the marker records which response we warned about.
     # Never block a hand-back: the report would be lost, not resent.
@@ -231,19 +278,29 @@ def hook():
         state["warned_ts"] = ts
         save_state(sid, state)
         k = recache // 1000
-        saved = state.get("saved_at")
-        handoff = (f"  - A handoff was saved at {saved}: /clear and start from NEXT.md.\n" if saved
-                   else "  - Done with this context? /clear and start from NEXT.md.\n")
-        reason = (
-            f"Cache is cold: idle {fmt_minutes(idle)}, context ~{k}k tokens. "
-            f"Sending now re-caches all ~{k}k at 2x input price "
-            "(one turn costing as much as dozens of warm ones).\n"
-            "  - Small task (commit, save a file)? Open a fresh session, or run it yourself with `! git ...`.\n"
-            + handoff +
-            "  - Need this context? Resend your message; it goes through this time."
-        )
-        print(json.dumps({"decision": "block", "reason": reason}))
-        return
+        if background_session():
+            # The Claude app shows a blocked message in a background session as nothing at all, and
+            # this session may be watched there: let it through and have the reply say what it cost.
+            # No return: the arming below goes out in this same output, so the turn needn't end in
+            # the stop hook's block, which the app may hide the same way.
+            print(f"[cache-guard] The prompt cache was cold: idle {fmt_minutes(idle)}, so this turn "
+                  f"re-caches about {k}k tokens at twice the input price. Start your reply with one "
+                  "line telling the user that, then answer as usual.")
+            passed_cold = True
+        else:
+            saved = state.get("saved_at")
+            handoff = (f"  - A handoff was saved at {saved}: /clear and start from NEXT.md.\n" if saved
+                       else "  - Done with this context? /clear and start from NEXT.md.\n")
+            reason = (
+                f"Cache is cold: idle {fmt_minutes(idle)}, context ~{k}k tokens. "
+                f"Sending now re-caches all ~{k}k at 2x input price "
+                "(one turn costing as much as dozens of warm ones).\n"
+                "  - Small task (commit, save a file)? Open a fresh session, or run it yourself with `! git ...`.\n"
+                + handoff +
+                "  - Need this context? Resend your message; it goes through this time."
+            )
+            print(json.dumps({"decision": "block", "reason": reason}))
+            return
 
     # A denied CronCreate leaves the session with no idle saver, and the denial tells the
     # model never to retry, so say so once instead of re-asking.
@@ -267,8 +324,10 @@ def hook():
         if state.pop("saved_at", None):
             save_state(sid, state)
         return
-    if not state.get("armed"):
-        print(arm(sid, path, state, "Then handle the user's message normally."))
+    # A phone session runs headless, like the `claude -p` runs stop() skips: no idle-save job.
+    if not state.get("armed") and not phone:
+        print(arm(sid, path, state, "Then reply as the cache line above says." if passed_cold
+                  else "Then handle the user's message normally."))
 
 
 def arm(sid, path, state, then):
@@ -553,6 +612,8 @@ def disarm():
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
     # The user stepping away isn't quitting: while background sessions launched here still
     # work, the job's checks are what keep this session warm for them.
+    # A phone session's nested `<id>/remote-control/` transcript is left out on purpose: it never
+    # arms, so it has no job to keep warm.
     paths = glob.glob(os.path.expanduser(f"~/.claude/projects/*/{sid}.jsonl")) if sid else []
     if paths:
         launched = scan(read_lines(paths[0]))[-1]

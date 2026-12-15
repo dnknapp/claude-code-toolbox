@@ -57,12 +57,12 @@ Done when every decision, dead-end, and correction from this session is either w
 
 Write `<memory-dir>/NEXT.md` fresh each time. It is a **snapshot** of where things stand, so the previous contents are raw material to supersede, not a log to extend.
 
-This file is the only memory content printed to the terminal at session start. Hard cap: **25 lines.** Overflow is the signal that something belongs in a memory file or an issue tracker instead — so get under the cap by **removing a bullet**, not by rewording. Tightening prose to reclaim a line or two buys nothing and costs a round trip per attempt; if you are two lines over, one bullet is one bullet too many.
+This file is the to-do list the user asks for at session start: the start hook shows them one line offering it, counted from its `- [ ]` items and dated from its `_Updated` line, so keep both in the template's form. Hard cap: **25 lines.** Overflow is the signal that something belongs in a memory file or an issue tracker instead — so get under the cap by **removing a bullet**, not by rewording. Tightening prose to reclaim a line or two buys nothing and costs a round trip per attempt; if you are two lines over, one bullet is one bullet too many.
 
 **Re-read the file off disk before rewriting it.** SessionStart printed `NEXT.md` into context, but that copy is only as fresh as the moment this session began. If what is on disk differs, a concurrent session in this repo wrote it after you started — **merge, don't replace**:
 
 - Keep every live item of theirs you cannot personally disprove. You did not do their work, so you cannot tell a finished item from one they dropped.
-- Fold your own state in alongside theirs, and say so in the `_Updated_` line so the next reader knows two sessions fed it.
+- Fold your own state in alongside theirs, and say so in the `_Updated_` line so the next reader knows two sessions fed it. Keep the date first on that line: the start hook reads it there.
 - Merge the "Where we left off" bullets into one set rather than stacking two. If the result overflows 25 lines, push detail into memory files — never buy the room by dropping the other session's items.
 
 A `## Slots` section holds one bullet per open slot (see the `slots` skill), written by that slot's own save, and it doesn't count toward the 25 lines. Outside a slot, carry it over unchanged, except that a bullet whose item has no row in the `slots` table (merged, closed or cleared) is finished: drop it. `slots` drops such bullets itself whenever its table runs outside an item's folder, and leaves a `PR #… merged` line under "Where we left off" for each item that merged: fold those into that section's bullets. A slot session follows its own instructions for this file instead.
@@ -88,7 +88,7 @@ What makes it hold up:
 - **Name the next action, not the topic.** "Finish the retheme" tells a cold reader nothing; "rebase #195 on main, then re-run the contrast audit — `--color-on-accent` is the remaining AA failure" can be picked up without context.
 - **Point outward.** Reference `[[memory-name]]`, issue numbers, and file paths so the detail lives at its source and this file stays scannable.
 - **Carry only live items.** Finished work leaves — git history has it. Stale checklist items teach the reader to distrust the file, which costs more than an empty section.
-- When nothing is pending, say so in one line. "Nothing open; #195 awaiting review" is a useful startup signal.
+- When nothing is pending, say so in one line, so the list reads as empty rather than missing: "Nothing open; #195 awaiting review".
 
 Done when a reader who was not in this session could pick the top item and start.
 

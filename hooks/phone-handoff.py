@@ -14,9 +14,9 @@ CLAUDE_CODE_BRIDGE_CHILD_START_DIR, but Claude Code keeps it out of the environm
 so it is accepted and never required. A background session under a daemon that inherited a
 phone session's environment carries ENVIRONMENT_KIND=bridge too, so three checks stop it: the
 transcript a phone session's hooks get sits under `<id>/remote-control/`, where a background
-session's never does (the box's transcripts, 2026-12-14); CLAUDE_CODE_SESSION_KIND=bg, not
-confirmed to reach hooks; and the note this hook writes, which every session it starts gets
-in its first message. Everywhere else, the Mac included, this hook exits at once.
+session's never does (the box's transcripts, 2026-12-14); CLAUDE_CODE_SESSION_KIND=bg, which
+hooks were found not to get (2026-12-14), so it guards only a later Claude Code that passes it;
+and the note this hook writes, which every session it starts gets in its first message. Everywhere else, the Mac included, this hook exits at once.
 
 The background session is started through ~/.claude/bin/claude where it exists: a wrapper
 that strips the phone session's environment and puts the daemon in its own systemd scope,
