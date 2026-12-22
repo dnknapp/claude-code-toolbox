@@ -215,7 +215,7 @@ def phone_session(path):
     """A session started from the Claude phone app (Remote Control). Its hooks get
     CLAUDE_CODE_ENVIRONMENT_KIND=bridge and a transcript under `<id>/remote-control/`; a
     background session under a daemon that inherited a phone session's environment has the
-    variable but a flat transcript (see phone-handoff.py)."""
+    variable but a flat transcript."""
     return (os.environ.get("CLAUDE_CODE_ENVIRONMENT_KIND") == "bridge"
             and f"{os.sep}remote-control{os.sep}" in (path or ""))
 

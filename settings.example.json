@@ -14,11 +14,6 @@
           {
             "type": "command",
             "command": "/usr/bin/python3 $HOME/.claude/hooks/cache-cold-guard.py"
-          },
-          {
-            "type": "command",
-            "command": "/usr/bin/python3 $HOME/.claude/hooks/phone-handoff.py",
-            "timeout": 120
           }
         ]
       }
