@@ -24,6 +24,15 @@ The file `handoff` writes for a multi-agent run: the state a fresh
 orchestrator needs to resume the run with no other context. One per run,
 under `handoffs/` in the memory directory.
 
+**Phone session**:
+A session started from the Claude phone app, through the Remote Control
+server on devbox. No terminal can attach to it.
+_Avoid_: Remote Control session, bridge session
+
+**Phone handoff**:
+The `phone-handoff.py` hook passing a phone session's first message to a
+new background session, which opens on the phone and in a terminal.
+
 **Save**:
 Running `/save-session`: recording new memories and rewriting the session
 handoff. Done by hand before `/clear`, or by the idle saver.
