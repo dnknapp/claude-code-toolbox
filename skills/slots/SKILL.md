@@ -1,10 +1,12 @@
 ---
 name: slots
-description: Slots - several issues or PRs worked at once, each in its own folder with its own background Claude Code session. Use when the user asks to start, resume, stop or clear an item "in a slot", asks for the slots table, gives a list of issues to plan into slots, or wants a project set up for slots.
+description: Slots - several issues or PRs worked at once, each in its own folder with its own background Claude Code session. Use when the user asks to start, resume, stop or clear an item "in a slot", asks for the slots table, gives a list of issues to plan into slots, or wants a project set up for slots; and when the user makes a session the orchestrator, or asks for a prototype run, where one session starts, watches and merges the slots of a personal project.
 argument-hint: "[issue numbers to plan]"
 ---
 
-A **slot** is one item, an issue or a PR, in flight: a folder beside the main checkout, a dev server on its own port, and a background session that works the item live with Dan. The `slots` script does all the mechanics and is on PATH (`~/.local/bin/slots`, linked to `${CLAUDE_SKILL_DIR}/scripts/slots.py`). This file is for a session in the main checkout. A slot session works from `slot-instructions.md`, which arrives in its first message.
+A **slot** is one item, an issue or a PR, in flight: a folder beside the main checkout, a dev server on its own port, and a background session that works the item live with Dan. The `slots` script does all the mechanics and is on PATH (`~/.local/bin/slots`, linked to `${CLAUDE_SKILL_DIR}/scripts/slots.py`). This file is for a session in the main checkout. A slot session works from `slot-instructions.md`, and in a prototype run from `slot-in-a-run.md` too; both arrive in its first message.
+
+Dan works in two ways. For client work Dan starts each slot, reviews it and merges it, and everything below is written for that. For a personal project Dan can ask for a **prototype run**, where one session, the orchestrator, starts, watches, merges and deploys on its own until the app is ready to try. When Dan calls you the orchestrator or asks for a run, read `${CLAUDE_SKILL_DIR}/orchestrator.md` before anything else.
 
 ## Running a command for Dan
 

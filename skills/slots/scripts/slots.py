@@ -16,6 +16,9 @@ main checkout, with its own dev server and its own background Claude Code sessio
   slots start 238 240 126   three separate items
   slots start 238 --base B  a new issue item branched from B, another item's branch, instead of
                             the project's base; its PR targets B
+  slots start --run 238 240 for the orchestrator of a prototype run, from its own session: the items
+                            report to that session. On an open item it hands the item over to it.
+                            Refused in an organization's repo: a run is for personal projects
   slots start               start the next queued item
   slots stop [238]          pause one item or all: dev server and session off, work kept
   slots clear 238           abandon an item: folder, branch and session go; refuses if work is unpushed.
@@ -51,6 +54,7 @@ from pathlib import Path
 HOME = Path(os.environ.get("SLOTS_HOME") or Path.home() / ".claude" / "slots")
 GUARD_DIR = Path(os.environ.get("SLOTS_GUARD_DIR") or Path.home() / ".claude" / "cache-guard")
 INSTRUCTIONS = Path(__file__).resolve().parent.parent / "slot-instructions.md"
+RUN_INSTRUCTIONS = INSTRUCTIONS.with_name("slot-in-a-run.md")
 LOCAL_SETTINGS = ".claude/settings.local.json"
 STATE_FILE = "slots.json"
 READY_SECONDS = 120
@@ -583,6 +587,18 @@ def launch_server(proj, items, item):
 
 # --- sessions ---------------------------------------------------------------
 
+def orchestrator_line(item):
+    """Who a slot in a prototype run reports to. The name is looked up each time, since a session can be renamed."""
+    sid = item.state["run"]
+    listed = sessions()
+    entry = (listed or {}).get(sid[:8]) or {}
+    if listed is not None and not entry.get("pid"):
+        return (f"- Prototype run: this item is part of one, but its orchestrator, session {sid[:8]}, is not running. "
+                "Report to Dan here until another takes over.")
+    name = f"the session named \"{entry['name']}\" ({sid[:8]})" if entry.get("name") else f"session {sid[:8]}"
+    return f"- Prototype run: this item is part of one. Its orchestrator is {name}."
+
+
 def facts_block(proj, item, earlier_direction=False):
     ref = base_ref(proj, item.base)
     titles = item.state.get("titles") or []
@@ -607,6 +623,8 @@ def facts_block(proj, item, earlier_direction=False):
     if item.base != proj["base"]:
         lines.append(f"- Stacked: this branch starts from `{item.base}`, another item's unmerged branch. Open the PR "
                      f"against it (`gh pr create --base {item.base}`), so it shows only this item's commits.")
+    if item.state.get("run"):
+        lines.append(orchestrator_line(item))
     direction = item.state.get("direction")
     if direction and earlier_direction:
         # A new session has no history to tell an old direction from a fresh one.
@@ -692,8 +710,34 @@ def last_reply(path, limit=4000):
     return text
 
 
-def ensure_session(proj, item, direction, sess, resume=False):
+def refuse_organization(proj):
+    """In a run, slots mark their own PRs ready. In a client's repo a PR stays a draft until Dan says "done"."""
+    repo = gh_json(proj, "repo", "view", "--json", "isInOrganization,nameWithOwner") or {}
+    if repo.get("isInOrganization") is not False:
+        raise Fail(f"{repo.get('nameWithOwner') or 'this repo'} belongs to an organization, and a prototype run is "
+                   "for personal projects only. Dan starts slots here with `slots start 238`.")
+
+
+def set_run(item, run_by, running, resume):
+    """Records the orchestrator an item reports to; True when that changed. A new session started without `--run` is Dan's own
+    start, so the item leaves the run; a running or resumed one keeps what it was started with."""
+    before = item.state.get("run")
+    if run_by:
+        item.state["run"] = run_by
+    elif before and not running and not resume:
+        del item.state["run"]
+    if item.state.get("run") != before:
+        item.save()
+        return True
+    return False
+
+
+def ensure_session(proj, item, direction, sess, resume=False, run_by=None):
     if session_running(item, sess):
+        was_in_run = bool(item.state.get("run"))
+        if set_run(item, run_by, True, resume):
+            say("  now in this session's run. Its running session was not told: send it a message that names you as "
+                f"its orchestrator{'' if was_in_run else f', and have it read {RUN_INSTRUCTIONS}'}.")
         say(f"  session already running: claude attach {item.short}")
         if direction:
             say("  The direction line was not sent to the running session. Send it from a Claude session "
@@ -702,13 +746,30 @@ def ensure_session(proj, item, direction, sess, resume=False):
     if sess is None and item.short:
         raise Fail("`claude agents` could not be read, so it is unknown whether this item's session is running. "
                    "No session was started; try again.")
+    # Only now: with the list unreadable, an item whose session is running would have lost its run.
+    set_run(item, run_by, False, resume)
+    if item.state.get("run") and not run_by:
+        try:
+            refuse_organization(proj)
+        except Fail as e:
+            # A new session, because the old one still has the run's instructions in its conversation.
+            say(f"  taken out of its prototype run, and started in a new session that waits for Dan: {e}")
+            del item.state["run"]
+            item.save()
+            resume = False
+    in_run = bool(item.state.get("run"))
+    for path in [INSTRUCTIONS] + [RUN_INSTRUCTIONS] * in_run:
+        if not path.exists():
+            raise Fail(f"the slot instructions are missing: {path}")
     sid = item.state.get("session")
     facts = facts_block(proj, item, earlier_direction=bool(sid) and not direction)
     if resume and not (sid and len(sid) > 8):
         say("  --resume: this item has no earlier session to resume, starting a new one")
     if resume and sid and len(sid) > 8:
-        message = ("`slots start` resumed this item after a stop.\n\n" + facts + "\n\nRun `slots`, then tell Dan in two "
-                   "or three lines where the item stands, end on the status the slot instructions give, and wait for him.")
+        message = "`slots start` resumed this item after a stop.\n\n" + facts + "\n\n" + (
+            RUN_INSTRUCTIONS.read_text().strip() + "\n\nRun `slots`, then carry on from where the item stands." if in_run else
+            "Run `slots`, then tell Dan in two "
+            "or three lines where the item stands, end on the status the slot instructions give, and wait for him.")
         # No flags: with any, `--resume --bg` starts a copy under a new id and leaves this one behind.
         p = run([CLAUDE, "--resume", sid, "--bg", message], cwd=item.folder, timeout=120)
         short = launched_id(p)
@@ -718,20 +779,22 @@ def ensure_session(proj, item, direction, sess, resume=False):
             say(f"  session resumed: claude attach {short}")
             return
         say("  the old session could not be resumed, starting a new one")
-    if not INSTRUCTIONS.exists():
-        raise Fail(f"the slot instructions are missing: {INSTRUCTIONS}")
-    parts = ["You are a slot: one background session working one item with Dan, live, in its own folder.", facts]
+    parts = ["You are a slot in a prototype run: one background session building one item in its own folder, for the "
+             "orchestrator of a run Dan started." if in_run else
+             "You are a slot: one background session working one item with Dan, live, in its own folder.", facts]
     ahead = git(item.folder, "rev-list", "--count", f"{base_ref(proj, item.base)}..HEAD", check=False)
     if item.kind == "issue" and int(ahead or 0):
-        parts.append("This branch already has commits. Read them and the branch's PR before the opener, "
+        parts.append("This branch already has commits. Read them and the branch's PR before you build." if in_run else
+                     "This branch already has commits. Read them and the branch's PR before the opener, "
                      "and open with where the item stands.")
     earlier = transcript(sid) if sid else None
     reply = last_reply(earlier) if earlier else None
     if reply:
         parts.append("An earlier session worked this item and was stopped. This is its last message to Dan, "
                      "where it left off:\n\n<last-message>\n" + reply + "\n</last-message>\n\n"
-                     "Open with where the item stands, and carry into the opener those of its `Next:` and "
-                     "`Also open:` questions that are still open questions, as \"Each note\" defines them. "
+                     + ("Carry on from there. " if in_run else
+                        "Open with where the item stands, and carry into the opener those of its `Next:` and "
+                        "`Also open:` questions that are still open questions, as \"Each note\" defines them. ") +
                      "If it does not end on the status, it was stopped mid-turn: compare its last words with "
                      "the branch and the uncommitted files in the table. Its whole conversation is in "
                      f"{earlier}, one JSON object per line. Search it for a specific thing the message, "
@@ -742,12 +805,16 @@ def ensure_session(proj, item, direction, sess, resume=False):
         parts.append("An earlier session of this item saved this line under `## Slots` in NEXT.md:\n\n"
                      f"{bullet}\n\n" + ("It may be older than the last message above, which wins where they differ. "
                                          if reply else "")
-                     + "Carry into the opener those of its `Next:` and `Also open:` questions that "
-                     "are still open questions, as \"Each note\" defines them: the branch's commits, the PR, "
-                     "a direction line above or a recorded decision may have settled some since. "
-                     "Your first save replaces the line.")
+                     + ("" if in_run else
+                        "Carry into the opener those of its `Next:` and `Also open:` questions that "
+                        "are still open questions, as \"Each note\" defines them: the branch's commits, the PR, "
+                        "a direction line above or a recorded decision may have settled some since. ")
+                     + "Your first save replaces the line.")
     parts.append(INSTRUCTIONS.read_text().strip())
-    parts.append(f"These instructions are at {INSTRUCTIONS}. Re-read them if they have left your context; "
+    if in_run:
+        parts.append(RUN_INSTRUCTIONS.read_text().strip())
+    where = f"{INSTRUCTIONS}" + (f" and {RUN_INSTRUCTIONS}" if in_run else "")
+    parts.append(f"These instructions are at {where}. Re-read them if they have left your context; "
                  "`slots` run in your folder prints the facts above again.")
     p = run([CLAUDE, "--bg", "-n", session_name(item), "\n\n".join(parts)], cwd=item.folder, timeout=120)
     short = launched_id(p)
@@ -1066,6 +1133,8 @@ def parse_specs(args):
                 raise Fail("--base needs a branch name: `slots start 238 --base issue-200-first-part`.")
             base = args[i + 1]
             i += 1
+        elif a == "--run":
+            raise Fail("--run goes first: `slots start --run 238`.")
         elif a.lower() == "pr" and i + 1 < len(args) and re.fullmatch(r"#?\d+", args[i + 1]):
             specs.append({"kind": "pr", "numbers": [int(args[i + 1].lstrip("#"))], "direction": ""})
             i += 1
@@ -1080,7 +1149,7 @@ def parse_specs(args):
     return specs, base, resume
 
 
-def start_one(proj, spec, items, queue, sess, base=None, resume=False):
+def start_one(proj, spec, items, queue, sess, base=None, resume=False, run_by=None):
     kind, numbers, direction = spec["kind"], spec["numbers"], spec["direction"]
     # A queued item keeps the grouping and direction it was planned with, however it is started.
     # Issues and PRs share one run of numbers, so the number alone finds the queued item.
@@ -1120,7 +1189,7 @@ def start_one(proj, spec, items, queue, sess, base=None, resume=False):
     write_local_settings(proj, item)
     install(proj, item)
     start_server(proj, items, item)
-    ensure_session(proj, item, direction, sess, resume)
+    ensure_session(proj, item, direction, sess, resume, run_by)
     if queued:
         remove_from_queue(proj, queued)
     return item
@@ -1172,6 +1241,13 @@ def ask_direction(proj, specs, read=read_line):
 
 
 def cmd_start(proj, args):
+    run_by = None
+    if args[:1] == ["--run"]:
+        # Claude Code sets this in every command a session runs.
+        run_by, args = os.environ.get("CLAUDE_CODE_SESSION_ID"), args[1:]
+        if not run_by:
+            raise Fail("--run is for the Claude session that orchestrates a run, and this command did not come from one.")
+        refuse_organization(proj)
     specs, base, resume = parse_specs(args)
     asked_about, asked = ask_direction(proj, specs)
     if asked_about and not specs:
@@ -1193,7 +1269,7 @@ def cmd_start(proj, args):
         for spec in specs:
             say(("PR #" if spec["kind"] == "pr" else "#") + "+".join(map(str, spec["numbers"])))
             try:
-                start_one(proj, spec, items, read_queue(proj), sess, base, resume)
+                start_one(proj, spec, items, read_queue(proj), sess, base, resume, run_by)
             except Fail as e:
                 failed = True
                 say(f"  FAILED: {e}")

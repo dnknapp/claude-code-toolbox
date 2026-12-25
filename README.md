@@ -25,7 +25,7 @@ matches the task, or when you type `/<name>`.
 | `code-review` | Reviews a change since a fixed point on three axes: Correctness, Standards, and Spec (against the issue). Runs one subagent per axis in parallel. | The `blind-reviewer`, `reviewer` and `issue-verifier` agents. Replaces the built-in `/code-review`. |
 | `parallel-tracks` | Splits implementation work into self-contained tracks and runs one `track-implementer` agent per track. | `track-implementer`; a project with `npm run check`. |
 | `research` | Investigates a question against primary sources and writes the findings to a Markdown file in the repo. | The `researcher` agent. |
-| `slots` | Works several issues or PRs at once, each in its own folder with its own dev server and background Claude Code session. | `gh`, `claude --bg`, and the script on your `PATH` (see below). |
+| `slots` | Works several issues or PRs at once, each in its own folder with its own dev server and background Claude Code session. In a personal project, one session can run them all as a prototype run. | `gh`, `claude --bg`, and the script on your `PATH` (see below). |
 | `grilling` | Questions you hard about a plan or decision, in rounds of about five questions. | Nothing. |
 | `diagnosing-bugs` | A diagnosis loop for hard bugs and performance regressions. | Nothing. |
 | `prototype` | Builds a throwaway prototype to answer a logic or UI design question. | Nothing. |

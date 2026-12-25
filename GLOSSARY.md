@@ -20,8 +20,9 @@ next session's start.
 _Avoid_: handoff doc, notes, status file
 
 **Run handoff**:
-The file `handoff` writes for a multi-agent run: the state a fresh
-orchestrator needs to resume the run with no other context. One per run,
+The file `handoff` writes for a multi-agent run or a prototype run: the
+state a fresh orchestrator needs to resume the run with no other context.
+The skills call it the _run file_. One per run,
 under `handoffs/` in the memory directory.
 
 **Phone session**:
@@ -85,8 +86,15 @@ _Avoid_: base branch (a PR's base can be another feature branch)
 ## Parallel work
 
 **Orchestrator**:
-A session that splits work up and dispatches agents to do it, and does not
-implement anything itself.
+A session that splits work up and hands it out, to agents or, in a prototype
+run, to slots, and does not implement anything itself.
+
+**Prototype run**:
+A personal project carried to one real use of the app by an orchestrator,
+which starts, merges and deploys the slots on an agreed list without asking,
+then stops until the user has tried it. What it builds is kept, unlike the
+throwaway code of the `prototype` skill.
+_Avoid_: autonomous run, autopilot
 
 **Track**:
 One bounded, self-contained slice of implementation work, handed to one
