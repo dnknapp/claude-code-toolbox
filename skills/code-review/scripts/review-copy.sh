@@ -56,6 +56,12 @@ skip=(--exclude node_modules --exclude .git)
 # Claude Code keeps whole worktrees there; a repo that tracks files in it keeps them.
 [[ -n "$(git -C "$repo" ls-files .claude/worktrees)" ]] || skip+=(--exclude /.claude/worktrees)
 # Only the path goes to stdout. 24 means a file went away while rsync ran: the author is working.
-rsync -a --delete "${skip[@]}" "$repo/" "$copy/" >&2 || [[ $? -eq 24 ]]
+# The exit is spelled out because in macOS's bash 3.2 a failed [[ ]] does not stop a `set -e` script.
+rc=0
+rsync -a --delete "${skip[@]}" "$repo/" "$copy/" >&2 || rc=$?
+if [[ $rc -ne 0 && $rc -ne 24 ]]; then
+    echo "rsync failed ($rc): $copy is incomplete" >&2
+    exit "$rc"
+fi
 git -C "$copy" reset -q
 echo "$copy"
