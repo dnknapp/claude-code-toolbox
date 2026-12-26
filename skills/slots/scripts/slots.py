@@ -305,15 +305,26 @@ def item_at(items, path):
 
 
 def need_item(proj, items, number):
-    """The item a number names: an issue it holds, or its PR. Run under the lock: it may record the PR."""
+    """The item a number names: an issue it holds, or its PR. Run under the lock: it may record the PR.
+    A later PR on the branch of an item that had its own is not that item's: `clear` would delete the
+    old folder for it, and once it was recorded, `start` would reuse that folder."""
     it = find_item(items, number)
     if not it:
         try:
-            head = gh_json(proj, "pr", "view", str(number), "--json", "headRefName")["headRefName"]
+            pr = gh_json(proj, "pr", "view", str(number), "--json", "headRefName,isCrossRepository,createdAt")
+            head = None if pr.get("isCrossRepository") else pr["headRefName"]
         except (Fail, KeyError, TypeError):
             head = None
-        it = next((i for i in items if head and i.branch == head), None)
-        if it and it.kind == "issue":
+        # A PR from before the item was made only shares its branch name: see pr_for.
+        it = next((i for i in items if head and i.branch == head
+                   and pr.get("createdAt", "") >= i.state.get("created", "")), None)
+        if it:
+            earlier = earlier_pr(it, number)
+            if earlier:
+                way = ("Its PR has merged, so `slots` in the main checkout tidies it."
+                       if earlier["state"] == "MERGED" else f"To act on that one, name it: {it.numbers[0]}.")
+                raise Fail(f"PR #{number} has no item of its own: its branch {head} is held by {it.label}, for "
+                           f"PR #{earlier['number']}. {way}")
             it.state["pr"] = number
             it.save()
     if not it:
@@ -342,10 +353,11 @@ def slugify(title):
 PR_FIELDS = "number,state,isDraft,url,title,headRefName,headRefOid,baseRefName,createdAt,isCrossRepository"
 
 
-def pr_for(item):
+def pr_for(item, before=None):
     """The item's PR, or None. An issue item ignores PRs older than itself: a follow-up on the
-    same issue can reuse the branch name of a PR that merged last week. Saves nothing: the table
-    calls this outside the lock."""
+    same issue can reuse the branch name of a PR that merged last week. `before` is the number of
+    another PR on the item's branch: the answer is then the item's own PR from before it, if it had one.
+    Saves nothing: the table calls this outside the lock."""
     proj = item.proj
     known = item.numbers[0] if item.kind == "pr" else item.state.get("pr")
     if known:
@@ -354,9 +366,21 @@ def pr_for(item):
         return None
     prs = gh_json(proj, "pr", "list", "--head", item.branch, "--state", "all", "--limit", "10", "--json", PR_FIELDS)
     prs = [p for p in prs or [] if p.get("createdAt", "") >= item.state.get("created", "")]
+    if before:
+        prs = [p for p in prs if p["number"] < before and not p.get("isCrossRepository")]
     if not prs:
         return None
     return sorted(prs, key=lambda p: (p["state"] == "OPEN", p["number"]))[-1]
+
+
+def earlier_pr(item, number):
+    """The item's own PR from before PR `number` on its branch, or None. Run under the lock: it records a
+    merged one, since without that the table goes by the branch's open PR and never tidies the item."""
+    earlier = pr_for(item, before=number)
+    if earlier and earlier["state"] == "MERGED" and item.kind == "issue":
+        item.state["pr"] = earlier["number"]
+        item.save()
+    return earlier
 
 
 def status_paths(folder):
@@ -398,6 +422,22 @@ def git_facts(item):
     }
 
 
+def open_issues(proj, numbers):
+    """Those of the issues that are still open on GitHub."""
+    return [n for n in numbers if gh_json(proj, "issue", "view", str(n), "--json", "state")["state"] == "OPEN"]
+
+
+def ended_without_pr(item, info):
+    """An item with nothing on its branch whose issues have all closed since it started. One whose
+    issues were all closed already is work Dan asked for, and stays quiet."""
+    if item.state.get("started_closed") or info["pr"] or info["pr_error"] or info["ahead"] or info["dirty"]:
+        return False
+    try:
+        return not open_issues(item.proj, item.numbers)
+    except Fail:
+        return False
+
+
 def inspect(item):
     info = {"pr": None, "pr_error": None}
     try:
@@ -405,6 +445,7 @@ def inspect(item):
     except Fail as e:
         info["pr_error"] = str(e)
     info.update(git_facts(item))
+    info["ended"] = ended_without_pr(item, info)
     return info
 
 
@@ -1063,6 +1104,8 @@ def create_issue_item(proj, numbers, infos, base=None):
     item = Item(proj, folder, branch)
     item.state = {"kind": "issue", "numbers": numbers, "base": base or proj["base"], "created": "" if adopt else utc_now(),
                   "titles": [i["title"] for i in infos], "urls": [i["url"] for i in infos]}
+    if all(i["state"] != "OPEN" for i in infos):
+        item.state["started_closed"] = True
     if pr:
         item.state["pr"] = pr
     item.save()
@@ -1074,11 +1117,22 @@ def create_pr_item(proj, number, items):
     pr = gh_json(proj, "pr", "view", str(number), "--json", PR_FIELDS)
     if pr["state"] != "OPEN":
         raise Fail(f"PR #{number} is {pr['state'].lower()}; there is nothing to start.")
-    for it in items:
-        if it.branch == pr["headRefName"]:
-            it.state["pr"] = number
-            it.save()
-            return it, False
+    holder = None if pr.get("isCrossRepository") else next((it for it in items if it.branch == pr["headRefName"]), None)
+    if holder:
+        earlier = earlier_pr(holder, number)
+        if not earlier:
+            holder.state["pr"] = number
+            holder.save()
+            return holder, False
+        held = (f"PR #{number}'s branch {holder.branch} is held by {holder.label} in {holder.folder}, "
+                f"for PR #{earlier['number']}, ")
+        if earlier["state"] == "OPEN":
+            raise Fail(held + "which is still open. Work it there.")
+        if earlier["state"] == "MERGED":
+            way = "Run `slots` in the main checkout, which tidies it or says what blocks that"
+        else:
+            way = f"Run `slots clear {holder.numbers[0]}`, which removes it or says what blocks that"
+        raise Fail(held + f"which is {earlier['state'].lower()}. {way}, then start this again.")
     # Git keeps a branch in one worktree at a time, so `gh pr checkout` fails on a PR whose head
     # is already out elsewhere, such as a release PR from the base branch the main checkout is on.
     # A fork's head is not a branch of ours, whatever its name, so the check is only for our own PRs.
@@ -1539,7 +1593,7 @@ def cmd_clear(proj, args):
                     remove_item(proj, item, sess, lost)
                 except PartlyRemoved as e:
                     status = 1
-                    say(f"{item.label}: not fully cleared: {e}.")
+                    say("\n".join([f"{item.label}: not fully cleared: {e}."] + still_open(item, pr)))
                     continue
                 except Fail as e:
                     status = 1
@@ -1556,7 +1610,7 @@ def cmd_clear(proj, args):
                 left = f" PR #{pr['number']} is still open on GitHub."
             elif on_remote:
                 left = f" Branch {item.branch} is still on {proj['remote']}."
-            say(f"{item.label}: cleared. Session, folder and local branch removed.{left}")
+            say("\n".join([f"{item.label}: cleared. Session, folder and local branch removed.{left}"] + still_open(item, pr)))
     return status
 
 
@@ -1581,6 +1635,23 @@ def pr_text(info):
 def some(paths, n=4):
     paths = sorted(paths)
     return ", ".join(paths[:n]) + (f" and {len(paths) - n} more" if len(paths) > n else "")
+
+
+def still_open(item, pr):
+    """What to tell Dan about a removed group's issues that its merged PR left open. Reported, not queued
+    again: where PRs merge into an integration branch, a finished issue stays open until the release."""
+    if len(item.numbers) < 2 or not pr or pr["state"] != "MERGED":
+        return []
+    try:
+        left = open_issues(item.proj, item.numbers)
+    except Fail as e:
+        return [f"{item.label}: PR #{pr['number']} merged and the item is gone, but its issues could not be read ({e}). "
+                "Check that none was left undone."]
+    if not left:
+        return []
+    names = " and ".join(f"#{n}" for n in left)
+    return [f"{item.label}: PR #{pr['number']} merged and the item is gone, but {names} "
+            f"{'is' if len(left) == 1 else 'are'} still open. If work is left, `slots start {'+'.join(map(str, left))}`."]
 
 
 def cmd_table(proj, tidy=True, fetch=True):
@@ -1622,6 +1693,7 @@ def cmd_table(proj, tidy=True, fetch=True):
                         remove_item(proj, it, sess, lost, deadline if id(it) in stopped else time.time())
                     except PartlyRemoved as e:
                         needs.append(f"{it.label}: PR #{info['pr']['number']} merged, but it was not fully tidied: {e}.")
+                        needs += still_open(it, info["pr"])
                         items.remove(it)
                         continue
                     except InUse as e:
@@ -1640,6 +1712,9 @@ def cmd_table(proj, tidy=True, fetch=True):
                     landed.append((set(it.numbers), info["pr"]["number"]))
                     notes.append(f"Tidied {it.label}: PR #{info['pr']['number']} merged; "
                                  "session, folder and branch removed.")
+                    needs += still_open(it, info["pr"])
+    needs += [f"{it.label}: closed on GitHub, and its branch has no commits. `slots clear {it.numbers[0]}` removes "
+              "its session and folder." for it in items if infos[id(it)]["ended"]]
 
     queue = read_queue(proj)
     if tidy and not here:

@@ -27,6 +27,7 @@ Four jobs, one command each. Keep them apart when you describe them: Dan once re
   - Work would be lost. What happens to that work is Dan's decision.
   - Something still runs in the folder ("still in use"): a shell or editor left there, or a hook that outlived its session. Nothing was deleted. Once that process has gone, the next `slots` or `slots clear` finishes.
   - The folder was only partly deleted. The item is gone, and the folder holds the files it lists. Dan looks at them and deletes the folder.
+- When he asks you to merge several items' PRs and the table lists any of them under "Both touch", test the combination before the first merge: each can pass its own review and still break the others with no git conflict. In a scratch worktree (`git worktree add --detach <folder> origin/<base>`), merge those PRs in the order they will land and install. Run the check command, and the browser tests where the repo has them, and read the code where the branches meet. When the combination holds, merge what he named. When it fails, merge nothing, tell him what broke and ask. Remove the worktree either way.
 - After a start you are finished. Dan attaches to each slot himself.
 
 ## Passing Dan's decisions to a slot

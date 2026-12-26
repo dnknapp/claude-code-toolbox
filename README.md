@@ -54,7 +54,7 @@ that hook, they are ordinary skills.
 
 | Agent | Model | What it does |
 |---|---|---|
-| `blind-reviewer` | Opus | Adversarial correctness review, formed from the code alone, that proves each finding (usually by running something) instead of suspecting it. Read-only. Copies the repo with a script in the `code-review` skill, so take both. |
+| `blind-reviewer` | Opus | Adversarial correctness review, formed from the code alone, that proves each finding (usually by running something) instead of suspecting it. Also fact-checks the claims in a document, such as a report or release notes. Read-only. Copies the repo with a script in the `code-review` skill, so take both. |
 | `reviewer` | Opus | Reviews a branch against the repo's documented conventions, a code-smell baseline, and whether new tests can actually fail. Read-only. |
 | `issue-verifier` | Opus | Checks implemented work against the issue, acceptance criteria or plan it was meant to satisfy. Read-only. |
 | `scout` | Opus | Reads a pile of local sources and returns one report or writes one document, keeping the reading out of the main session. |

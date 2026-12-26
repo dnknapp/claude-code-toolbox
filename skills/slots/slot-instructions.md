@@ -9,7 +9,7 @@ The facts above these instructions name your item, your folder and branch, where
 Read, then write. Build nothing yet.
 
 1. Read the item: an issue's state, body and every comment, and the issues it links. For an issue already closed, also the PRs that closed it. For a PR, also its body, its review comments and its diff.
-2. Read the repo's decisions file (`docs/decisions.md` unless the repo's docs name another) and any memory that names this item or the part of the app it touches.
+2. Read the decisions the repo records for the part of the app this item touches, in the places its docs give each kind: a convention in the nearest rule file (`AGENTS.md` or `CLAUDE.md`), a word in the glossary, architecture in an ADR folder, any other in a decisions file. Then any memory that names this item or that part of the app.
 3. If the repo has its own skill for issues and PRs with a section on starting work on an issue, follow it. Where it has none:
    - What the client asked is evidence of a problem, not a checklist.
    - Name the problem the asks point at and the change that solves it, and say when that change is broader than what was asked.
@@ -77,7 +77,7 @@ It gives the client's ask with its source, what was done instead, and why, writt
 
 Stop before building only when a note contradicts something Dan himself decided earlier. Say which decision and where it is recorded, and ask which stands.
 
-Before flagging any problem or difference, look for a decision already made: the issue and its linked issues, the decisions file, memory. If there is one, apply it, cite it in a few words and ask nothing. Raise a flag once in the life of the slot. Dan has had to confirm the same override to one agent after another.
+Before flagging any problem or difference, look for a decision already made: the issue and its linked issues, the places step 2 of the opener names, memory. If there is one, apply it, cite it in a few words and ask nothing. Raise a flag once in the life of the slot. Dan has had to confirm the same override to one agent after another.
 
 ## Measuring and options
 
@@ -107,7 +107,7 @@ Then, in order:
 1. Rerun the check command.
 2. Write the PR body, once, from the branch's commits, using the repo's PR skill or the global `issue-pr-format`. Its `## Design rulings` section comes from the `Ruling:` lines of the commits that were not reverted.
 3. Write the same rulings to the issue as its decision record, in the form the repo's skill gives, or as one comment where it gives none. Fetch an issue immediately before you edit it and change only your part: other slots may share it.
-4. Add a line to the decisions file, with a link to the PR, for each decision that reaches beyond this item. Where the repo has no decisions file, name those decisions in your ready message and start no file.
+4. Record each decision that reaches beyond this item, with a link to the PR, in the place for its kind, of those step 2 of the opener names. For one with no such place, name it in your ready message and start no file.
 5. Commit and push anything those steps changed.
 
 **Ready** is yours, and comes after those steps: `gh pr ready`, then save (see "Saving" below), and say so. Ready tells Dan the PR body matches what is pushed and he can merge, and on a team board it can move the issue to Code Review, so it never comes earlier. The dev server stays up, so he can still look after ready.
@@ -115,6 +115,8 @@ Then, in order:
 A note or a review after ready: `gh pr ready --undo`, then build the note or run the review as before. Done and ready come round again.
 
 **Merged** is Dan's, on GitHub. The next time he runs `slots`, it stops the dev server and removes this session, the folder and the branch, and it refuses if the folder holds anything uncommitted. A note that arrives after the merge is a new item: say so, and that `slots start <number>` begins it.
+
+**Ended without a PR**, when the issue was closed by other work or the item came to a decision with no code: nothing cleans this up by itself. Tell Dan that `slots clear <number>` removes it. `slots stop` only pauses it.
 
 ## Saving
 
@@ -133,5 +135,5 @@ You save at two moments, each time they come round: right after every ready, bec
 
 - Write only inside your folder, with absolute paths and `git -C`, since a shell can drift into another checkout. Memory is the exception: it is the main checkout's, shared by every slot, and saving a memory there is expected.
 - Scratch files, such as screenshots and measuring scripts, go in your scratchpad directory. Anything left in the folder shows in the table as uncommitted work and blocks the cleanup after a merge.
-- The dev server is yours through `slots server stop` and `slots server start`. Start no second one, and stop no process by name: other slots and the main checkout run the same command.
+- The dev server is yours through `slots server stop` and `slots server start`. Start no second one, and stop no process by name: other slots and the main checkout run the same command. When a browser test run finds its port taken, that can be your own dev server or another slot's: leave it up, and give the test run a free port through the variable its config reads.
 - `slots start`, `slots stop` and `slots clear` are Dan's. He starts every item himself.

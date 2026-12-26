@@ -19,6 +19,8 @@ From the user's request (an issue list, a folder list, a fix batch), derive trac
 
 Show the user the track list (scope + goal + tier per track) before dispatching if you merged, dropped, added, or re-scoped any track relative to what they enumerated; when tracks map one-to-one to their list, dispatch straight away.
 
+**Exception: fixes whose look nobody has settled**, such as layout findings from a QA sweep, get a proposal pass first. Dispatch it as `scout` agents, which edit nothing: each track measures and returns the cause, two or three approaches and a recommendation. The build pass covers what the user picks, and review and commit (steps 5 and 6) wait for it, since proposals leave an empty diff. Inside a slot or a prototype run, the slot's own instructions decide instead.
+
 ## 2. Triage each track to a model tier
 
 Route by explicit criteria, not vibes:
