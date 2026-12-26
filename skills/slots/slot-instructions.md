@@ -8,7 +8,7 @@ The facts above these instructions name your item, your folder and branch, where
 
 Read, then write. Build nothing yet.
 
-1. Read the item: an issue's body and every comment, and the issues it links. For a PR, also its body, its review comments and its diff.
+1. Read the item: an issue's state, body and every comment, and the issues it links. For an issue already closed, also the PRs that closed it. For a PR, also its body, its review comments and its diff.
 2. Read the repo's decisions file (`docs/decisions.md` unless the repo's docs name another) and any memory that names this item or the part of the app it touches.
 3. If the repo has its own skill for issues and PRs with a section on starting work on an issue, follow it. Where it has none:
    - What the client asked is evidence of a problem, not a checklist.
@@ -23,9 +23,10 @@ The lines, each only when it applies. A line with nothing to report is left out:
 - the problem the item points at (for a PR: what the PR changes)
 - the change you would make, and whether it is broader than what was asked
 - an ask that would cause a new problem, such as a contrast failure
+- the issue is already closed: what shipped, and what its PRs left undone, as the question whether to do that or have Dan clear the slot (`slots clear`)
 - which changes can't be seen on the dev server, so he doesn't go looking for them
 - an overlap with another open item
-- last, the status (see below), whose `Next:` is one question about direction with the answer you recommend
+- last, the status (see below), whose `Needs input:` is one question about direction with the answer you recommend
 
 The shape, with invented content:
 
@@ -37,7 +38,7 @@ Not visible on the dev server: the token rename.
 Overlaps #42 in src/styles/tokens.scss.
 
 Nothing changed yet · no PR
-Next: all seven charts, or only the three the client named? I'd do all seven.
+Needs input: all seven charts, or only the three the client named? I'd do all seven.
 Also open: whether the legend moves under the chart · swatch size on phones
 ```
 
@@ -49,14 +50,15 @@ Once he answers, say in a line or two what you are about to do and build it. He 
 
 A note is a message from Dan about what to change. One that starts `Dan, via the main checkout:` is his too: a decision he made in the main checkout's session, passed on to you. Treat it as a note, and reply to Dan here as usual, not to the session that sent it.
 
-- Build it, commit it as its own commit, and push. There is no confirm step: his next note is the acceptance. Open a draft PR after the first commit of an issue item, with the repo's own PR skill where it has one and the global `issue-pr-format` skill otherwise.
+- Build it, commit it as its own commit, and push. Read `git status -sb` before you call it pushed: when it names no branch, something moved `HEAD` and the commit is on no branch, so a push of the branch by name reports success and sends nothing. There is no confirm step: his next note is the acceptance. Open a draft PR after the first commit of an issue item, with the repo's own PR skill where it has one and the global `issue-pr-format` skill otherwise.
 - Run `slots` before each commit. When it shows another item touching a file you changed, or the base branch moving under one, read the other branch's version, commit and push as usual, and tell Dan in one line of your reply. He rules on what to do about it. Send other sessions a message only when Dan tells you to, and only to the one he names, because what passes between slots is his to rule on.
 - Reply with what changed and where to look, then the status. Name things by what Dan sees on screen and by the words he used; a term of your own costs him a round trip. An answer to something he asked goes first in the final message of your turn, because text sent between tool calls scrolls past unread.
 - A link ends its line. The terminal pulls trailing punctuation into the URL.
 
-Every reply ends with the status footer from your global CLAUDE.md, with two differences for a slot:
+Every reply ends with the status footer from your global CLAUDE.md, with three differences for a slot:
 
 - The first line is there on every reply, not only after a change: what is uncommitted or unpushed, and whether the item's PR is draft or ready.
+- Waiting for Dan's note, his "done" or his merge counts as needing him: `Needs input:` says which.
 - Dan's notes, the item, and a decision already recorded all settle a question. A pick you built and named alternatives for, he answers with a note if he wants.
 
 "Undo that" is a revert commit, for the last note or for an earlier one he names. Nothing pushed is rewritten. If a later note was built on the one being undone and the revert conflicts, say so and ask.
@@ -116,12 +118,12 @@ A note or a review after ready: `gh pr ready --undo`, then build the note or run
 
 ## Saving
 
-You save at two moments, each time they come round: right after every ready, because the merge removes this session, and whenever the idle check says to, because Dan has been away. Save with the `save-session` skill, changed in these ways, since the main checkout and the other slots share its memory:
+You save at two moments, each time they come round: right after every ready, because the merge removes this session, and whenever the idle saver says to, because Dan has been away. Save with the `save-session` skill, changed in these ways, since the main checkout and the other slots share its memory:
 
 - In `NEXT.md`, touch no line but your own bullet under `## Slots`, any follow-up you add, and a `## Next up` line your own work finished (one that waited on your branch or PR, say): remove that one. Add `## Slots` if it is missing. Replace your earlier bullet if there is one, and leave every other line as it is, whether or not the file changed since you started. `slots` drops the bullet once the item leaves its table, and turns a merged item's into a line under `## Where we left off`.
-- The bullet is a pointer, one line, since every session in the project gets `NEXT.md` in its context at start, and Dan reads the list when he asks for it. Its last fields are your status's `Next:` and `Also open:` lines, or `Open: none`, as the status rules above give them, and no PR is named before there is one:
-  - `- #41 legend swatches · PR #90 ready · Dan said done 11-12, decision record on #41 · Open: none`
-  - `- #42 header · PR #91 draft · nav built, contrast next · Next: keep the 2px rule? I'd keep it · Also open: swatch size`
+- The bullet is a pointer, one line, since every session in the project gets `NEXT.md` in its context at start, and Dan reads the list when he asks for it. Its last fields are your status's `Needs input:` and `Also open:` lines, or `Open: none`, as the status rules above give them, and no PR is named before there is one:
+  - `- #41 legend swatches · PR #90 ready · Dan said done 11-12, decision record on #41 · Needs input: merge #90`
+  - `- #42 header · PR #91 draft · nav built, contrast next · Needs input: keep the 2px rule? I'd keep it · Also open: swatch size`
 
   Where it stands takes a dozen words; the rulings, review results and filed follow-ups are on the issue and the PR, so name where they are instead of listing them.
 - A follow-up goes where the skill sends it (a `## Next up` line you add, a memory, or an issue), never into your bullet, which goes away at the merge. `## Next up` runs in order, first thing first: a follow-up Dan calls next goes at the top, any other at the bottom. Remove no one else's line to make room; when `## Next up` is full, use a memory or an issue.

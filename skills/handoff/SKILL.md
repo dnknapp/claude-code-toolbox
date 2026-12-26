@@ -56,7 +56,7 @@ Done when a fresh orchestrator holding only this file and the repo could dispatc
 
 **Point NEXT.md at it.** Re-read `<memory-dir>/NEXT.md` off disk, then keep exactly one line for this run under "Next up", replacing any earlier line for the same run and leaving every other line as it is: `- [ ] Resume run <name> (<status>) — handoffs/<file>`.
 
-**When the status is `done`,** run `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --disarm` and do what it prints, so the idle-save job stops showing in the quit dialog as background work.
+**When the status is `done`,** run `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --disarm` and do what it prints, so the idle saver doesn't save a finished run again.
 
 ## Pause for the usage limit
 

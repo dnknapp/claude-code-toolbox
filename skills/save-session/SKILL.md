@@ -57,7 +57,7 @@ Done when every decision, dead-end, and correction from this session is either w
 
 Write `<memory-dir>/NEXT.md` fresh each time. It is a **snapshot** of where things stand, so the previous contents are raw material to supersede, not a log to extend.
 
-This file is the to-do list the user asks for at session start: the start hook shows them one line offering it, counted from its `- [ ]` items and dated from its `_Updated` line, so keep both in the template's form. Hard cap: **25 lines.** Overflow is the signal that something belongs in a memory file or an issue tracker instead — so get under the cap by **removing a bullet**, not by rewording. Tightening prose to reclaim a line or two buys nothing and costs a round trip per attempt; if you are two lines over, one bullet is one bullet too many.
+This file is the to-do list the user sees at session start: the start hook shows how many `- [ ]` items it has, its `_Updated` date, and the first 90 characters of the first eight items. Keep the `- [ ]` items and the `_Updated` line in the template's form, and open each item with what is to be done, so it makes sense cut off there. Hard cap: **25 lines.** Overflow is the signal that something belongs in a memory file or an issue tracker instead — so get under the cap by **removing a bullet**, not by rewording. Tightening prose to reclaim a line or two buys nothing and costs a round trip per attempt; if you are two lines over, one bullet is one bullet too many.
 
 **Re-read the file off disk before rewriting it.** SessionStart printed `NEXT.md` into context, but that copy is only as fresh as the moment this session began. If what is on disk differs, a concurrent session in this repo wrote it after you started — **merge, don't replace**:
 
@@ -96,7 +96,7 @@ Done when a reader who was not in this session could pick the top item and start
 
 Commit the memory directory, so nothing the save wrote is left uncommitted: run `${CLAUDE_SKILL_DIR}/scripts/commit-memory.sh <memory-dir> "<what changed>"`. It commits only that directory, other sessions' memory changes included, on the branch its own repo has checked out, and skips one that git ignores (some team repos keep `.memory/` out of git), outside a repo, or on a detached HEAD. It then pushes the branch, `main` and `dev` included, when every change it would push is inside the memory directory, because Dan wants a save to leave nothing unpushed; when its line says the push was held back or failed, report the line and don't push by hand: the script holds back anything it can't prove is memory only. Put the script's output line, and any hook message above it, in the report.
 
-Then run `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --disarm` and do what it prints: it removes the idle-save job, so the quit dialog lists only real background work.
+Then run `/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py --disarm` and do what it prints: it stops the idle saver, so an unattended save doesn't repeat this one.
 
 Tell the user which memories you wrote, updated, or deleted, by name, what you judged not worth keeping, and the headline of what `NEXT.md` now says. They should know whether this worked without opening a file.
 

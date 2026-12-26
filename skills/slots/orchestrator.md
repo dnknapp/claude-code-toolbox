@@ -70,7 +70,7 @@ Say nothing while things work: a merge, a started slot or a notice about work al
 - **The goal is reached.** First do the goal yourself, from start to finish, on what you deployed but with throwaway data, and open the live app without saving anything in it. Then write what Dan can now do, the address to open, the choices you made, and what is under Later in a line. Dan can't easily view screenshots, so send none.
 - **An item can't go on** without something only Dan can settle. Ask that one question, in words that make sense to someone who hasn't read the issue, with the answer you recommend, and keep the other items moving. A second question waits in the run file until the first is answered.
 
-Answer whenever Dan writes to you. In a run your status footer has no `Also open:` line: `Next:` holds the one question, or the footer ends `Open: none`.
+Answer whenever Dan writes to you. In a run your status footer has no `Also open:` line: `Needs input:` holds the one question, or what Dan should do next, such as trying the app when the goal is reached. With neither, the footer ends `Open: none`.
 
 ## Stopping
 

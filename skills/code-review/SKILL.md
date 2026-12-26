@@ -75,10 +75,12 @@ Adversarially review this change, forming your view from the code; the PR descri
 claim to check. <Strict only: Do not read the PR description, the issue discussion, or
 commit-message bodies — git log --format=%h and git show --format= suppress them. The code,
 the tests, the committed docs and published API schemas are your only sources.> First copy
-the repo (use <scratchpad dir> if one is named here instead of mktemp), then read and run only
-in the copy, since the original may change while you work:
+the repo, then read and run only in the copy, since the original may change while you work:
 
-  DEST=$(mktemp -d) && rsync -a --exclude node_modules "<repo>/" "$DEST/" && cd "$DEST"
+  ${CLAUDE_SKILL_DIR}/scripts/review-copy.sh "<repo>" "<scratchpad dir, or nothing for a temp folder>"
+
+It prints the copy's path. Spell that path out in every command, writes included, since shell
+variables don't last between calls, and never background a line that starts with `cd`.
 
 There, read the full diff and every caller it touches, and read <authority file>. Send each
 finding to main with SendMessage the moment you settle it, worded as it will be in the report,
@@ -119,7 +121,8 @@ the reader what not to re-review. End with claims you could not verify and the p
 would settle each.
 
 The original repo is read-only: run and mutate only in the copy, write nothing outside it,
-and every git and gh command you run is a read. Stop only processes you started, by pid, never
+and every git and gh command you run against it or its remote is a read: no checkout, switch,
+stash or reset there. Never run a command that waits for typed input. Stop only processes you started, by pid, never
 with pkill or killall. Skip style nits. Under 600 words.
 ```
 
@@ -151,14 +154,22 @@ If the spec is missing, skip the Spec sub-agent and note this in the final repor
 
 The blind reviewer sends each finding to this session as it settles it, minutes ahead of its report. What you do with one depends on whose change this is:
 
-- **This session's own change** (you wrote it, or the user asked you to fix what the review finds): fix each CONFIRMED finding as it arrives, unless its fix is a design choice. One commit per finding when the change under review is already committed, so a single fix can be reverted; fixes to uncommitted work stay uncommitted with it. Hold every PLAUSIBLE finding and every design choice for the user: it goes in the summary unfixed.
+- **This session's own change** (you wrote it, or the user asked you to fix what the review finds): fix each CONFIRMED finding as it arrives, unless its fix is a design choice. For one in code the change didn't touch, look it up in the repo's issues first (step 7), since someone may already be on it. One commit per finding when the change under review is already committed, so a single fix can be reverted; fixes to uncommitted work stay uncommitted with it. Hold every PLAUSIBLE finding and every design choice for the user: it goes in the summary unfixed.
 - **Anyone else's change** (a second opinion on a PR): fix nothing. The findings wait for the report.
 
 When the reviewer's report arrives and you made fixes, resume it with `SendMessage` to its agent id, naming the fix commits (or the files, for uncommitted work) and asking for a re-review of them. With no fixes made there is nothing to resume.
 
+Stop each axis agent with `TaskStop` once its last report is in and no re-review is planned. A command it left hanging keeps it listed as running, and a notice that an agent is "waiting on its own background work" means one is, even where `ListAgents` says `completed`.
+
 ### 7. Aggregate, then close the Correctness loop
 
 Present the reports under `## Correctness`, `## Standards` and `## Spec` headings, verbatim or lightly cleaned. A re-review's report follows the first under `## Correctness`, and each Correctness finding is marked fixed, with its commit, or held, with why. Do **not** merge or rerank findings — the axes are deliberately separate (see _Why three axes_).
+
+Look up each finding in code the change didn't touch, and every finding of a whole-codebase review, in the repo's open and closed issues before you call it new, file it or fix it, and give the issue's number when there is one. Search the full text, one issue per line, since `gh search issues` has missed an open duplicate:
+
+```sh
+gh api --paginate 'repos/{owner}/{repo}/issues?state=all&per_page=100' --jq '.[] | "#\(.number) \(.state) \(.title) \((.body // "") | gsub("\\s+"; " "))"' | grep -i "<word>" | cut -c1-200
+```
 
 The Correctness report's *Could not verify* list is addressed to you: run the probes that are cheap and available (a live API read, a 30-second experiment) and record what each showed. That list is the axis's second product — a reviewer naming what it could not settle is what makes settling it possible. A deep run on that list, or a verdict line saying the agent would have picked a heavier depth, is the user's call: end your summary with it as an offer to re-run.
 

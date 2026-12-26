@@ -3,14 +3,16 @@
 #
 # 1. LOAD: when autoMemoryDirectory resolves to a path in any settings layer,
 #    give the assistant the resolved directory and NEXT.md as context, so it
-#    doesn't fall back to the slug-derived default path, and show the user one
-#    line offering the NEXT.md to-do list.
+#    doesn't fall back to the slug-derived default path, and show the user how
+#    many to-dos NEXT.md holds and the first few, shortened.
 #
 # 2. NAG: when no autoMemoryDirectory is set anywhere, prompt the user to
 #    run /setup-memory to redirect into a visible .memory/ in the repo.
 #
+# After a clear, resume or compact, LOAD gives the assistant its context and shows
+# the user nothing, and NAG stays quiet.
+#
 # Both branches are no-op when:
-# - source is not "startup" (skip resume/clear/compact — would be noisy)
 # - cwd is not in a git repo
 # - cwd is under ~/.claude (don't redirect Claude's own config dir)
 # - autoMemoryEnabled is false anywhere visible
@@ -36,7 +38,7 @@ except Exception:
 
 # The LOAD branch runs on startup AND on clear/resume/compact: after a /clear the
 # context is wiped, and without a re-inject NEXT.md is gone for the rest of that
-# session. Only `startup` gets the visible one-line note; repeating it on every
+# session. Only `startup` gets the visible note; repeating it on every
 # clear would be noise.
 case "$source_field" in
     startup)               VISIBLE=1 ;;
@@ -98,11 +100,11 @@ done
 #   additionalContext (model only) — resolved path + NEXT.md. Claude Code loads
 #     the MEMORY.md index itself (see "model-facing" below).
 #
-#   systemMessage (user reads this) — one line offering the NEXT.md to-do list,
-#     not the list itself. The Claude app's view of a box session prefixes every
-#     line of a systemMessage with "SessionStart:startup says:" and renders no
-#     markdown, so the 40 lines shown before (found 2026-12-14) were unreadable
-#     on the phone, and the list isn't needed at the top of every session.
+#   systemMessage (user reads this) — how many to-dos are open, then the first
+#     few, one short line each: enough to scan. All 40 lines were too much, and a
+#     line that only offered the list (2026-12-14 to 12-25) got ignored while the
+#     to-dos piled up. A session started from the Claude app gets the count alone:
+#     the app puts "SessionStart:startup says:" before every line.
 if [ -n "$resolved_dir_json" ]; then
     DIR_JSON="$resolved_dir_json" REPO_ROOT="$repo_root" VISIBLE="$VISIBLE" \
     /usr/bin/python3 -c '
@@ -138,6 +140,24 @@ def clamp(text, cap):
     return "\n".join(lines)
 
 
+def short(item):
+    """A to-do as one plain line: the app and the terminal show this text as it is."""
+    item = " ".join(item.split())
+    # A memory link after the last sentence goes; one a sentence needs keeps its name.
+    item = re.sub(r"(?<=[.!?])(\s*\(?(\b[Ss]ee )?\[\[[^\]]*\]\]\)?[.,]?)+$", "", item)
+    item = re.sub(r"\[\[([^\]]*)\]\]", r"\1", item)
+    item = re.sub(r"\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", r"\1", item)
+    item = re.sub(r"(`[^`]*`)|\*\*", lambda m: m.group(1) or "", item).replace("`", "").strip()
+    if len(item) > WIDTH:
+        cut = item[:WIDTH + 1].rsplit(" ", 1)[0]
+        if len(cut) < WIDTH // 2 or len(cut) > WIDTH:
+            cut = item[:WIDTH]
+        item = cut.rstrip(" ,;:.(—") + "…"
+    return item
+
+
+SHOWN, WIDTH = 8, 90
+PHONE = os.environ.get("CLAUDE_CODE_ENVIRONMENT_KIND") == "bridge"
 nxt = read("NEXT.md").strip()
 
 
@@ -157,20 +177,23 @@ if nxt:
     ctx.append("Session continuity (`NEXT.md`) — where the last session left off:\n\n"
                + clamp(nxt, 120))
     if os.environ.get("VISIBLE") == "1":
-        ctx.append("The user saw only a one-line note offering this to-do list, not the list. "
-                   "When they ask for it, show them its Next up and Watch out sections.")
+        ctx.append("The user saw how many to-dos are open" + ("" if PHONE else
+                   " and at most the first %d, cut short" % SHOWN) + ". When they "
+                   "ask for the list, show them its Next up and Watch out sections.")
 context_msg = "\n\n".join(ctx)
 
 # --- user-facing ---
-# One line: the Claude app shows each line of a systemMessage with its own prefix.
 if nxt:
-    items = len(re.findall(r"^\s*- \[ \]", nxt, re.M))
+    # An item runs on over the indented lines below it that start no bullet of their own.
+    items = re.findall(r"^[ \t]*- \[ \][ \t]+(\S.*(?:\n[ \t]+(?![-*+] |\d+[.)] )\S.*)*)", nxt, re.M)
     when = re.search(r"^_Updated ([0-9]{4}-[0-9]{2}-[0-9]{2})", nxt, re.M)
-    facts = ["%s open item%s" % (items or "no", "" if items == 1 else "s")]
+    visible = "%s to-do%s open in NEXT.md" % (len(items) or "No", "" if len(items) == 1 else "s")
     if when:
-        facts.append("updated " + when.group(1))
-    visible = ("To-do list saved in `NEXT.md`" + (" (" + ", ".join(facts) + ")" if facts else "")
-               + ". Want to see it, or do you already know what you are working on?")
+        visible += ", updated " + when.group(1)
+    if not PHONE:
+        visible += "".join("\n  - " + short(i) for i in items[:SHOWN])
+        if len(items) > SHOWN:
+            visible += "\n  + %d more" % (len(items) - SHOWN)
 else:
     visible = "No `NEXT.md` to-do list yet: `/save-session` at the end of a session starts one."
 

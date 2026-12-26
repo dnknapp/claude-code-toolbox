@@ -431,7 +431,9 @@ def session_text(item, sess):
     # An entry whose process died mid-turn stays listed as working, with no pid.
     if not a.get("pid"):
         return "stopped"
-    if a.get("status") == "busy" or a.get("state") == "working":
+    # `status` is what the process does; `state` is Claude Code's reading of its last message, and says
+    # working for a finished session that holds a scheduled job. Work in the background reports busy.
+    if a.get("status") == "busy" or (a.get("state") == "working" and a.get("status") not in ("idle", "waiting")):
         return "working"
     return "failed" if a.get("state") == "failed" else "waiting on you"
 
@@ -793,7 +795,7 @@ def ensure_session(proj, item, direction, sess, resume=False, run_by=None):
         parts.append("An earlier session worked this item and was stopped. This is its last message to Dan, "
                      "where it left off:\n\n<last-message>\n" + reply + "\n</last-message>\n\n"
                      + ("Carry on from there. " if in_run else
-                        "Open with where the item stands, and carry into the opener those of its `Next:` and "
+                        "Open with where the item stands, and carry into the opener those of its `Needs input:` and "
                         "`Also open:` questions that are still open questions, as \"Each note\" defines them. ") +
                      "If it does not end on the status, it was stopped mid-turn: compare its last words with "
                      "the branch and the uncommitted files in the table. Its whole conversation is in "
@@ -806,7 +808,7 @@ def ensure_session(proj, item, direction, sess, resume=False, run_by=None):
                      f"{bullet}\n\n" + ("It may be older than the last message above, which wins where they differ. "
                                          if reply else "")
                      + ("" if in_run else
-                        "Carry into the opener those of its `Next:` and `Also open:` questions that "
+                        "Carry into the opener those of its `Needs input:` and `Also open:` questions that "
                         "are still open questions, as \"Each note\" defines them: the branch's commits, the PR, "
                         "a direction line above or a recorded decision may have settled some since. ")
                      + "Your first save replaces the line.")

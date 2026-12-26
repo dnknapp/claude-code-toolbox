@@ -47,13 +47,15 @@ The `cache-cold-guard.py` hook: in a session past 100k tokens it stops
 the first message sent to a cold cache, and runs the idle saver.
 
 **Idle saver**:
-The cache guard's check every 20 minutes, which keeps the cache warm while
-work goes on and saves the session after about 35 idle minutes.
+The part of the cache guard that waits beside an idle session: it has the
+session save after about 35 minutes, or keeps the cache warm while work it
+started is still running.
 
 **Status footer**:
-The last lines of every reply: what is uncommitted or unpushed, then `Next:`
-with the most pressing open question and a recommendation, and `Also open:`
-for the rest.
+The last lines of every reply: what is uncommitted or unpushed, then
+`Needs input:` with the most pressing open question and a recommendation, or
+the action the user has to take, and `Also open:` for the other questions.
+`Needs input:` also puts the session under that heading in `claude agents`.
 
 **Open question**:
 A choice Claude cannot make from what the user has said or already decided.

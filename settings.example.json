@@ -50,7 +50,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/python3 $HOME/.claude/hooks/cache-cold-guard.py --stop"
+            "command": "/usr/bin/python3 $HOME/.claude/hooks/cache-cold-guard.py --stop",
+            "asyncRewake": true,
+            "timeout": 14400
           }
         ]
       }

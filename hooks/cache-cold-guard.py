@@ -4,31 +4,24 @@
 # input price.
 #
 # Modes:
-#   (no args)        UserPromptSubmit hook. Blocks the first message of a cold,
-#                    large session once (a resend passes); in a `claude --bg`
-#                    session, where the Claude app would show the block as
-#                    nothing, lets it through and has the reply say what it
-#                    cost. Arms the idle saver when a session first passes
-#                    MIN_CONTEXT_TOKENS, except in a phone session.
-#   --stop           Stop hook. Arms the idle saver when a turn ends past
-#                    MIN_CONTEXT_TOKENS and the prompt hook didn't: a session
-#                    that crosses 100k inside one turn and then idles, or a
-#                    prompt that reached the session through its queue (those
-#                    ran no UserPromptSubmit hook, seen on the box 2026-11-03).
-#   --session-start  SessionStart hook. A resumed session may have lost its
-#                    cron jobs, so forget that it was armed; the re-arm checks
-#                    CronList first, since a `claude respawn` keeps them.
-#   --check PATH     Run by the idle saver's scheduled prompt. Prints what the
-#                    model should do: OK, SAVE (handoff or session save, chosen
-#                    by whether this session orchestrates subagents), or STALE.
-#                    Stays OK (keeping the cache warm) while subagents or
-#                    `claude --bg` sessions launched here are still working.
-#                    OK repeats the questions still open for the user instead
-#                    of "ok", which would sit under them as the last reply.
-#   --disarm         Run by the save skills at wrap-up. The idle-save cron job
-#                    otherwise shows in the quit dialog as background work.
-#                    Prints the job to delete; the next real prompt re-arms.
-#                    Keeps the job while background sessions are still working.
+#   (no args)        UserPromptSubmit hook. Blocks the first message of a cold, large session
+#                    once; sending it again passes. A message that reached a `claude --bg`
+#                    session on the box from the Claude app goes through instead, since the
+#                    app shows a block there as nothing, and the reply says what it cost.
+#   --stop           Stop hook, run with `asyncRewake`: the idle saver. It waits beside the
+#                    idle session and wakes it (exit 2, message on stderr) to save after
+#                    SAVE_AFTER_MINUTES, or, while subagents or `claude --bg` sessions
+#                    launched here still work, to keep the cache warm. Every turn starts a new
+#                    wait and the older one ends. It replaced a session cron job in 2026-12:
+#                    Claude Code lists a session that holds one as Working, so every
+#                    finished session past 100k tokens looked busy.
+#   --session-start  SessionStart hook. A resumed session has a new process, so a wait left
+#                    from the old one ends.
+#   --check PATH     What the old cron job runs, in sessions opened before the change: tells
+#                    the model to delete the job.
+#   --disarm         Run by the save skills at wrap-up: ends the wait, and no later one starts
+#                    until the user's next prompt. Leaves it on while background sessions
+#                    launched here are still working.
 #   --usage          Plan usage and this session's cache state, for agents
 #                    (which can't see either). Reads the snapshots that
 #                    ~/.claude/statusline.sh writes after every response.
@@ -40,13 +33,19 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 IDLE_MINUTES = 55          # cold-guard fallback threshold, a few minutes under the 1h TTL
-SAVE_AFTER_MINUTES = 35    # idle saver fires every 20 min, so saves land at 35-55
+SAVE_AFTER_MINUTES = float(os.environ.get("CACHE_GUARD_SAVE_AFTER") or 35)
+KEEP_WARM_AFTER = float(os.environ.get("CACHE_GUARD_KEEP_AFTER") or 50)  # wake a session with work in flight
+                           # this long after its last response, under the 1h TTL
+POLL_SECONDS = float(os.environ.get("CACHE_GUARD_POLL") or 30)
+BUSY_RETRY_SECONDS = 300   # a due session that is mid-turn or on an open question is asked again after this
 STUCK_MINUTES = 120        # subagents silent this long are treated as stuck
-KEEP_WARM_MINUTES = 180    # keep a session warm for its background sessions this long without the user:
-                           # a cold restart (2x write) costs about as much as 3h of idle checks (0.1x reads)
+KEEP_WARM_MINUTES = 180    # keep a session warm for its background sessions this long without the user. Three or
+                           # four wake-ups (0.1x reads) cost well under one cold restart (2x write); past
+                           # this the user is likely gone for the day, and saving ends the cost
 ORCHESTRATOR_AGENTS = 5    # this many subagent launches marks a session as orchestrating
 # The `claude` on PATH may be a wrapper (cmux) whose subcommands fail. ~/.claude/bin/claude is the
 # devbox phone-session wrapper, which keeps a phone session's environment out of a daemon
@@ -54,19 +53,18 @@ ORCHESTRATOR_AGENTS = 5    # this many subagent launches marks a session as orch
 _CANDIDATES = (("~/.claude/bin/claude",) if sys.platform.startswith("linux") else ()) + ("~/.local/bin/claude",)
 CLAUDE_BIN = next((p for p in map(os.path.expanduser, _CANDIDATES) if os.path.exists(p)),
                   os.path.expanduser("~/.local/bin/claude"))
-MIN_CONTEXT_TOKENS = 100_000
+QUEUE_WAIT = 2             # seconds a cold message in a background session is checked for its queue entry
+MIN_CONTEXT_TOKENS = int(os.environ.get("CACHE_GUARD_MIN_TOKENS") or 100_000)
 TAIL_BYTES = 4_000_000
 GUARD_DIR = os.path.expanduser("~/.claude/cache-guard")
 CHECK_TAG = "idle-save-check"
 RESUME_TAG = "handoff-resume"
-HOOK = "/usr/bin/python3 ~/.claude/hooks/cache-cold-guard.py"
-# An idle check's reply becomes the session's last message, and a background session's job list
-# shows it as the status, so it repeats the open questions of the status footer every reply ends
-# with (global CLAUDE.md) instead of burying them under "ok". The Stop-hook arming turn says
-# nothing instead: the reply it follows, footer and all, is still the last message.
-OPEN = ("Reply with only the `Next:` and `Also open:` lines from the footer of your last reply, word for word "
-        "(with no footer, the questions you last asked the user that they have not answered), "
-        "or `Open: none` when nothing is open.")
+# The reply to a wake-up becomes the session's last message, and Claude Code picks the session's
+# group in `claude agents` from that message alone. So it repeats the status footer (global
+# CLAUDE.md): a bare "ok" or `Open: none` moved a waiting session to Completed.
+FOOTER = ("the `Needs input:` and `Also open:` lines from the footer of your last reply, word for word and as plain "
+          "text (with no footer, a `Needs input:` line with what the user still has to answer or do), or "
+          "`Open: none` when nothing waits on the user")
 
 
 def now():
@@ -110,9 +108,15 @@ def entries(lines):
             yield raw, d
 
 
+def is_wakeup(text):
+    """A wake-up from stop(), or the prompt of a cron job from before it. A message that only mentions the tag is neither."""
+    text = text.lstrip()
+    return text.startswith(CHECK_TAG) or (
+        text.startswith("<task-notification>") and f'blocking error from command "Stop": {CHECK_TAG}:' in text[:500])
+
+
 def is_tagged(text):
-    head = text[:500]
-    return CHECK_TAG in head or RESUME_TAG in head
+    return is_wakeup(text) or text.lstrip().startswith(RESUME_TAG)
 
 
 HANDBACK_MARKERS = ("<task-notification>", "<agent-message from=",
@@ -123,26 +127,6 @@ def is_handback(text):
     """Subagent reports, background-task notifications and messages from other sessions also arrive as prompts; nobody resends them."""
     head = text[:300]
     return any(m in head for m in HANDBACK_MARKERS)
-
-
-def arm_result(lines):
-    """Outcome of this transcript's last CronCreate for the idle check: 'ok', 'denied', or None if never tried."""
-    asks, result = set(), None
-    for _, d in entries(lines):
-        content = (d.get("message") or {}).get("content")
-        if not isinstance(content, list):
-            continue
-        for c in content:
-            if not isinstance(c, dict):
-                continue
-            if c.get("type") == "tool_use" and c.get("name") == "CronCreate" \
-                    and CHECK_TAG in str((c.get("input") or {}).get("prompt", "")):
-                asks.add(c.get("id"))
-            elif c.get("type") == "tool_result" and c.get("tool_use_id") in asks:
-                text = c.get("content")
-                text = text if isinstance(text, str) else json.dumps(text)
-                result = "ok" if "Scheduled" in text else "denied"
-    return result
 
 
 def prompt_text(d):
@@ -159,14 +143,29 @@ def prompt_text(d):
     return None
 
 
+def queued_text(d):
+    """The text of a prompt that arrived while a turn ran: an attachment, not a user entry."""
+    att = d.get("attachment") or {}
+    if d.get("type") != "attachment" or att.get("type") != "queued_command":
+        return None
+    p = att.get("prompt")
+    if isinstance(p, list):  # a pasted image makes it a list of content blocks
+        p = " ".join(c.get("text", "") for c in p if isinstance(c, dict))
+    return p if isinstance(p, str) else None
+
+
 def last_main_response(lines):
     ts, ctx = None, 0
     for _, d in entries(lines):
+        if d.get("subtype") == "compact_boundary":
+            # Compacted since: the next message sends the summary, not the conversation measured above.
+            ctx = (d.get("compactMetadata") or {}).get("postTokens") or 0
+            continue
         usage = (d.get("message") or {}).get("usage") if d.get("type") == "assistant" else None
-        if usage:
-            ts = d["timestamp"]
-            ctx = sum(usage.get(k) or 0 for k in (
-                "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        sent = sum((usage or {}).get(k) or 0 for k in (
+            "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        if sent:  # an API error is written as a response with no tokens at all
+            ts, ctx = d["timestamp"], sent
     return ts, ctx
 
 
@@ -253,6 +252,26 @@ def background_session():
     return False
 
 
+def from_queue(path):
+    """True when the message being submitted came through the session's queue, as one sent from the
+    Claude app or as a reply in `claude agents` does; one typed in an attached terminal does not.
+    Claude Code writes a `dequeue` entry for such a message (2.1.355: 174 of 174 queued and 0 of
+    254 typed messages in the box's transcripts), which reached the file 0.07 s after this hook
+    started, so look for QUEUE_WAIT seconds."""
+    deadline = time.time() + QUEUE_WAIT
+    while True:
+        for raw in reversed(read_lines(path, 200_000)[-12:]):
+            if '"queue-operation"' in raw and '"dequeue"' in raw:
+                try:
+                    if minutes_since(json.loads(raw)["timestamp"]) < 0.5:
+                        return True
+                except (ValueError, KeyError):
+                    pass
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
 def hook():
     data = json.load(sys.stdin)
     prompt = data.get("prompt", "").lstrip()
@@ -269,8 +288,6 @@ def hook():
         return
     state = load_state(sid)
     cold, idle, recache = cold_estimate(sid, lines)
-    phone = phone_session(path)
-    passed_cold = False
 
     # Cold guard: block once per idle period; the marker records which response we warned about.
     # Never block a hand-back: the report would be lost, not resent.
@@ -278,15 +295,12 @@ def hook():
         state["warned_ts"] = ts
         save_state(sid, state)
         k = recache // 1000
-        if background_session():
-            # The Claude app shows a blocked message in a background session as nothing at all, and
-            # this session may be watched there: let it through and have the reply say what it cost.
-            # No return: the arming below goes out in this same output, so the turn needn't end in
-            # the stop hook's block, which the app may hide the same way.
+        if background_session() and not phone_session(path) and from_queue(path):
+            # The Claude app shows a blocked message in a background session as nothing at all, so
+            # one that may come from there goes through, and the reply says what it cost.
             print(f"[cache-guard] The prompt cache was cold: idle {fmt_minutes(idle)}, so this turn "
                   f"re-caches about {k}k tokens at twice the input price. Start your reply with one "
                   "line telling the user that, then answer as usual.")
-            passed_cold = True
         else:
             saved = state.get("saved_at")
             handoff = (f"  - A handoff was saved at {saved}: /clear and start from NEXT.md.\n" if saved
@@ -302,119 +316,147 @@ def hook():
             print(json.dumps({"decision": "block", "reason": reason}))
             return
 
-    # A denied CronCreate leaves the session with no idle saver, and the denial tells the
-    # model never to retry, so say so once instead of re-asking.
-    if state.get("armed") and not state.get("denial_reported") and arm_result(lines) == "denied":
-        state["denial_reported"] = True
+    # The session may act on a report that arrives after a save, so the saved handoff no longer
+    # covers it: drop the note that names it, and the cold block falls back to its general line.
+    if state.get("disarmed") and is_handback(prompt) and state.pop("saved_at", None):
         save_state(sid, state)
-        print(
-            "[cache-guard] Auto mode denied the idle-save job, so this session has no idle saver or "
-            "keep-warm checks. After handling the user's message, tell them in one line: add "
-            "\"CronCreate\" to permissions.allow in ~/.claude/settings.json to stop these denials. "
-            "Don't retry the job."
-        )
-        return
-
-    # Arm the idle saver once per session (stdout on UserPromptSubmit reaches the model). After a
-    # save disarmed it, only the user's own next prompt re-arms: a late subagent report or session
-    # message would otherwise start a second unattended save of a session the user wrapped up.
-    # The session may act on that hand-back, so the saved handoff no longer covers it: drop the note
-    # that names it, and the cold block falls back to its general line.
-    if state.get("disarmed") and is_handback(prompt):
-        if state.pop("saved_at", None):
-            save_state(sid, state)
-        return
-    # A phone session runs headless, like the `claude -p` runs stop() skips: no idle-save job.
-    if not state.get("armed") and not phone:
-        print(arm(sid, path, state, "Then reply as the cache line above says." if passed_cold
-                  else "Then handle the user's message normally."))
 
 
-def arm(sid, path, state, then):
-    """Mark the session armed and return the instruction that creates its idle-save job."""
-    state["armed"] = True
-    for key in ("saved_at", "disarmed", "disarmed_at"):
-        state.pop(key, None)
-    save_state(sid, state)
-    check = f"{CHECK_TAG}: run `{HOOK} --check {path}` and do exactly what its output says."
-    return (
-        "[cache-guard] This session's context has passed 100k tokens. Before anything else, "
-        f"run CronList: if a job whose prompt contains {sid} is already there, keep it and create "
-        "no other. Otherwise load CronCreate (via ToolSearch if deferred) and create a recurring job "
-        f'with cron "7,27,47 * * * *" and this exact prompt:\n{check}\n'
-        f"{then} Don't mention the job unless asked."
-    )
-
-
-def last_prompts(lines):
-    """(text of the last prompt that started a turn, timestamp of the user's last own prompt). The
-    user's own skips checks, hand-backs, skill bodies and local commands."""
-    last_text, human = None, None
+def last_human_prompt(lines):
+    """Timestamp of the user's last own prompt: not a wake-up, a hand-back, a skill body or a local command."""
+    human = None
     for _, d in entries(lines):
-        att = d.get("attachment") or {}
-        if d.get("type") == "attachment" and att.get("type") == "queued_command":
-            # A prompt typed while a turn runs lands mid-turn as an attachment, not a user entry.
-            p = att.get("prompt")
-            if isinstance(p, list):  # a pasted image makes it a list of content blocks
-                p = " ".join(c.get("text", "") for c in p if isinstance(c, dict))
-            if isinstance(p, str) and (att.get("origin") or {}).get("kind") == "human" \
-                    and not is_tagged(p) and not is_handback(p):
+        queued = queued_text(d)
+        if queued is not None:
+            if (d["attachment"].get("origin") or {}).get("kind") == "human" \
+                    and not is_tagged(queued) and not is_handback(queued):
                 human = d["timestamp"]
             continue
         text = prompt_text(d)
         if text is None:
             continue
         text = text.lstrip()
-        # Claude Code records the idle check's cron prompt with isMeta, like a skill body. Other isMeta
-        # entries can quote the tag (this hook's own Stop feedback, a peer's report), so match the start.
         if d.get("isMeta"):
-            if text.startswith(CHECK_TAG) or text.startswith(RESUME_TAG):
-                last_text = text
             continue
         if not text or text.startswith("<local-command") or text.startswith("<command-"):
             continue
-        last_text = text
         if (d.get("origin") or {}).get("kind", "human") == "human" \
                 and not is_tagged(text) and not is_handback(text):
             human = d["timestamp"]
-    return last_text, human
+    return human
+
+
+def saved_and_quiet(state, lines):
+    """True from a save or --disarm until the user's next prompt. The turn that saved ends in this
+    time, and so do turns that only handled a late report; neither starts a new wait."""
+    if not state.get("disarmed"):
+        return False
+    human, since = last_human_prompt(lines), state.get("disarmed_at")
+    return not human or not since or parse_ts(human) <= parse_ts(since)
 
 
 def stop():
-    """Arm at the end of a turn that the prompt hook didn't arm. It blocks the stop once, so the
-    model creates the job before going idle; `armed` is saved first, so the next stop passes."""
+    """The idle saver. Runs beside the session (asyncRewake), so it can wait as long as it needs."""
     data = json.load(sys.stdin)
     path, sid = data.get("transcript_path"), data.get("session_id")
-    if not path or not sid or not os.path.exists(path):
-        return
-    state = load_state(sid)
-    if state.get("armed"):
+    if not path or not sid or not os.path.exists(path) or phone_session(path):
         return
     lines = read_lines(path, TAIL_BYTES)
     ts, ctx = last_main_response(lines)
     if not ts or ctx < MIN_CONTEXT_TOKENS:
         return
-    # Headless `claude -p` runs end when the turn does; a job would die unused.
+    # Headless `claude -p` runs end when the turn does.
     if '"entrypoint":"sdk-cli"' in "".join(lines[-50:]):
         return
-    # A turn the idle check started may have just deleted the job (SAVE, STALE); re-arming would undo it.
-    last_text, human = last_prompts(lines)
-    if last_text and is_tagged(last_text):
+    state = load_state(sid)
+    if saved_and_quiet(state, lines):
         return
-    # A save disarmed this session: the turn that ran it ends here too, and so do turns that only
-    # handled a late report. Only a prompt from the user after the save re-arms.
-    if state.get("disarmed"):
-        since = state.get("disarmed_at")
-        if not human or not since or parse_ts(human) <= parse_ts(since):
-            return
-    print(json.dumps({"decision": "block",
-                      "reason": arm(sid, path, state, "Then stop, saying nothing more to the user.")}))
+    me = f"{os.getpid()}-{time.time():.0f}"
+    for key in ("saved_at", "disarmed", "disarmed_at", "armed"):
+        state.pop(key, None)
+    state["wait"] = me
+    save_state(sid, state)
+    message = wait(sid, path, me)
+    if message:
+        print(f"{CHECK_TAG}: {message}", file=sys.stderr)
+        sys.exit(2)
+
+
+def wait(sid, path, me):
+    """Sleep until this session is due to save or to be kept warm; return the message that wakes it, or
+    None when the wait is over: a later turn's wait took its place, a save or --disarm ended it,
+    the conversation is gone, or the cache has expired and waking would pay for it whole."""
+    due = 0
+    while True:
+        time.sleep(POLL_SECONDS)
+        if load_state(sid).get("wait") != me:
+            return None
+        if not os.path.exists(path):
+            path = moved_transcript(path)
+            if not path:
+                return None
+        # Wall clock, so a laptop that slept through the wait finds out as soon as it wakes.
+        # Activity since only moves the due time later, so the transcript is read when it comes.
+        if time.time() < due:
+            continue
+        size = os.path.getsize(path)
+        lines = read_lines(path)
+        ts, ctx = last_main_response(lines)
+        # Under the limit again: compacted since this wait began, so there is little left to save.
+        if not ts or ctx < MIN_CONTEXT_TOKENS:
+            return None
+        if minutes_since(ts) >= 60 and cold_estimate(sid, lines)[0]:
+            return None
+        action, minutes = decide(sid, lines, ts)
+        if minutes > 0:
+            due = time.time() + minutes * 60
+            continue
+        live = session_status(sid)
+        if live == "gone":
+            return None
+        # A session whose subagents or background commands still run is `busy` between turns too.
+        # Unknown counts as busy.
+        if live == "waiting" or (live in ("busy", None) and mid_turn(lines)):
+            due = time.time() + BUSY_RETRY_SECONDS
+            continue
+        if load_state(sid).get("wait") != me:
+            return None
+        # Listing the sessions takes a second or more, long enough for a prompt to arrive.
+        if not os.path.exists(path) or os.path.getsize(path) != size:
+            continue
+        return action(sid)
+
+
+def mid_turn(lines):
+    """True when the transcript stops inside a turn: at a prompt or tool result with no answer yet, or at a tool call."""
+    inside = False
+    for _, d in entries(lines):
+        content = (d.get("message") or {}).get("content")
+        if d.get("type") == "assistant":
+            inside = isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_use" for c in content)
+        elif d.get("type") == "user" and not d.get("isMeta"):
+            text = (prompt_text(d) or "").lstrip()
+            if not text.startswith(("<local-command", "<command-")):
+                inside = not text.startswith("[Request interrupted")
+    return inside
+
+
+def session_status(sid):
+    """`status` of this conversation in `claude agents`: busy, waiting (an open question or permission
+    prompt) or idle; "gone" when no live process holds it, as after a /clear; None when unknown."""
+    listing = agents_listing()
+    if listing is None:
+        return None
+    for a in listing:
+        if a.get("sessionId") == sid:
+            return a.get("status") if a.get("pid") else "gone"
+    return "gone"
 
 
 def scan(lines):
-    """Walk the transcript: last real activity, last user prompt, last check prompt, subagents and
+    """Walk the transcript: last real activity, last user prompt, subagents and
     background shells in flight, orchestration signals, and the background sessions launched here."""
-    in_check, last_real, last_user, last_check = False, None, None, None
+    in_check, last_real, last_user = False, None, None
     agents = {}          # agentId -> ("running" | "done", timestamp of last event)
     shells = set()       # background Bash task ids with no completion notification yet
     sessions = set()     # names, ids and socket addresses of `claude --bg` sessions launched or messaged here
@@ -422,11 +464,11 @@ def scan(lines):
     for raw, d in entries(lines):
         ts = d["timestamp"]
         text = prompt_text(d)
+        if text is None:
+            text = queued_text(d)
         if text is not None:
-            in_check = CHECK_TAG in text[:500]
-            if in_check:
-                last_check = ts
-            elif not is_handback(text):
+            in_check = is_wakeup(text)
+            if not in_check and not is_handback(text):
                 last_user = ts
         if not in_check:
             last_real = ts
@@ -460,23 +502,26 @@ def scan(lines):
                 agents[a] = ("done", ts)
 
     running = {a: t for a, (s, t) in agents.items() if s == "running"}
-    return (last_real, last_user, last_check, running, shells,
+    return (last_real, last_user, running, shells,
             orchestrating or launches >= ORCHESTRATOR_AGENTS, sessions)
+
+
+def agents_listing():
+    """`claude agents --json`, or None when it can't be read."""
+    exe = CLAUDE_BIN if os.path.exists(CLAUDE_BIN) else shutil.which("claude")
+    try:
+        return json.loads(subprocess.run([exe, "agents", "--json"], stdin=subprocess.DEVNULL,
+                                         capture_output=True, text=True, timeout=20).stdout)
+    except Exception:
+        return None
 
 
 def background_sessions(keys, own_sid):
     """Live `claude --bg` sessions matching `keys` (from scan), as {'id "name"': state}; state 'working' means mid-task."""
     if not keys:
         return {}
-    exe = CLAUDE_BIN if os.path.exists(CLAUDE_BIN) else shutil.which("claude")
-    try:
-        out = subprocess.run([exe, "agents", "--json"], stdin=subprocess.DEVNULL,
-                             capture_output=True, text=True, timeout=20).stdout
-        listing = json.loads(out)
-    except Exception:
-        return {}
     found = {}
-    for a in listing:
+    for a in agents_listing() or []:
         pid = a.get("pid")
         # Entries without a pid are stale: the session is gone even if its state still says working.
         if a.get("kind") != "background" or not pid or a.get("sessionId") == own_sid:
@@ -495,85 +540,73 @@ def working_sessions(found):
 
 def moved_transcript(path):
     """EnterWorktree and ExitWorktree move a live transcript into the project directory of the new
-    cwd, so the path the cron prompt was created with goes missing while its session carries on."""
+    cwd, so the path the Stop hook was given goes missing while its session carries on."""
     hits = glob.glob(os.path.join(os.path.dirname(os.path.dirname(path)), "*", os.path.basename(path)))
     return max(hits, key=os.path.getmtime) if hits else None
 
 
-def check(path):
-    sid = os.path.splitext(os.path.basename(path))[0]
-    state = load_state(sid)
-    # After a /clear the job fires in the new conversation, so the reply still lands under its questions.
-    stale = (f"STALE: this job belongs to a previous session. CronList and CronDelete every job "
-             f"whose prompt contains {sid}. Then r{OPEN[1:]}")
-    if not os.path.exists(path):
-        path = moved_transcript(path)
-    last_check = None
-    if path:
-        last_real, last_user, last_check, running, shells, orchestrating, launched = scan(read_lines(path))
-
-    # The prompt that ran this check must be in this transcript; if not, the job
-    # outlived a /clear and is watching a transcript nobody is using.
-    if not last_check or minutes_since(last_check) > 10:
-        if state.get("armed"):
-            state["armed"] = False  # the job is being deleted, so a live session re-arms on its next prompt
-            save_state(sid, state)
-        print(stale)
-        return
-
+def decide(sid, lines, last_response):
+    """(what to do, minutes until it is due) for an idle session."""
+    last_real, last_user, running, shells, orchestrating, launched = scan(lines)
     idle = minutes_since(last_real) if last_real else 0
-    stuck = running and idle >= STUCK_MINUTES
-    ok = f"OK: session is active. {OPEN}"
-    if idle < SAVE_AFTER_MINUTES or state.get("saved_for") == last_real:
-        print(ok)
-        return
-    if running and not stuck:
-        # Subagents are still working; these checks keep the cache warm until they report.
-        print(ok)
-        return
+    if idle < SAVE_AFTER_MINUTES:
+        return None, SAVE_AFTER_MINUTES - idle
+    stuck = bool(running) and idle >= STUCK_MINUTES
     sessions = background_sessions(launched, sid)
+    working = working_sessions(sessions)
     away = minutes_since(last_user) if last_user else idle
-    if working_sessions(sessions) and away < KEEP_WARM_MINUTES:
-        # Background sessions launched here are still working. Stay warm so their idle notices
-        # and the user's check-ins don't each pay for a cold restart.
-        print(ok)
-        return
+    if (running and not stuck) or (working and away < KEEP_WARM_MINUTES):
+        # Stay warm, so the reports, idle notices and the user's own check-ins don't each pay for
+        # a cold restart. Looked at again every few minutes: the work may end without a turn here.
+        left = KEEP_WARM_AFTER - minutes_since(last_response)
+        waits = [f"{len(running)} subagent(s)"] if running else []
+        waits += [f"background session {k}" for k in working]
+        return (lambda _: keep_warm(waits)), min(left, 5) if left > 0 else 0
+    return (lambda s: save(s, idle, running if stuck else {}, shells, orchestrating, sessions)), 0
 
-    state["saved_for"] = last_real
+
+def keep_warm(waits):
+    return (f"this turn only keeps the prompt cache warm while work started here runs ({'; '.join(waits)}). Use no "
+            f"tools. Reply with one line, `Still waiting on` and what that work is, then {FOOTER}.")
+
+
+def save(sid, idle, stuck, shells, orchestrating, sessions):
+    state = load_state(sid)
     state["saved_at"] = datetime.now().strftime("%H:%M")
-    state["armed"] = False  # the next real prompt re-arms
     state["disarmed"] = True
     state["disarmed_at"] = now().isoformat()
+    state.pop("wait", None)
     save_state(sid, state)
-    tail = (f"Then CronList and CronDelete every job whose prompt contains {sid}, and stop on a short report "
-            "that ends with the status footer as usual, so the open questions stay the last thing on screen.")
+    tail = ("Then stop on a short report that ends with the status footer as usual: the same `Needs input:` and "
+            "`Also open:` lines as before this save, or `Open: none`, so the session still shows what it waits for.")
     notes = ""
+    if stuck:
+        notes = (f" {len(stuck)} subagent(s) launched here have been silent for over "
+                 f"{fmt_minutes(STUCK_MINUTES)} ({', '.join(sorted(stuck))}); record them as in flight.")
     if shells:
         # A command that times out is moved to the background and can run until the session exits.
-        notes = (f" {len(shells)} background shell command(s) never reported ({', '.join(sorted(shells))}): "
-                 "read each one's output file, stop any that is hung or no longer needed with TaskStop, "
-                 "and record any left running on purpose (a dev server) in the handoff.")
+        notes += (f" {len(shells)} background shell command(s) never reported ({', '.join(sorted(shells))}): "
+                  "read each one's output file, stop any that is hung or no longer needed with TaskStop, "
+                  "and record any left running on purpose (a dev server) in the handoff.")
     if sessions:
         listed = "; ".join(f"{k}: {s}" for k, s in sorted(sessions.items()))
         notes += (f" Background sessions launched here: {listed}. Record each one's state in the handoff; "
                   "leave them running, since their idle notices still reach this session.")
     # A slot's reviews count as subagent launches, but its save is one NEXT.md bullet, not a run file.
     if orchestrating and not state.get("slot"):
-        note = ""
-        if stuck:
-            note = (f" {len(running)} subagent(s) launched here have been silent for over "
-                    f"{fmt_minutes(STUCK_MINUTES)} ({', '.join(sorted(running))}); record them as in flight.")
-        print(
-            f"SAVE (orchestrator run): idle {fmt_minutes(idle)}; the prompt cache goes cold within the hour."
-            f"{note}{notes} The user is away, so wait on no answer: invoke the handoff skill to bring this "
-            f"run's handoff file up to date. {tail}"
-        )
-    else:
-        print(
-            f"SAVE: idle {fmt_minutes(idle)}; the prompt cache goes cold within the hour.{notes} "
+        return (f"SAVE (orchestrator run): idle {fmt_minutes(idle)}; the prompt cache goes cold within the hour."
+                f"{notes} The user is away, so wait on no answer: invoke the handoff skill to bring this "
+                f"run's handoff file up to date. {tail}")
+    return (f"SAVE: idle {fmt_minutes(idle)}; the prompt cache goes cold within the hour.{notes} "
             "The user is away, so wait on no answer: invoke the save-session skill now and "
-            f"record any open questions in NEXT.md as well. {tail}"
-        )
+            f"record any open questions in NEXT.md as well. {tail}")
+
+
+def check(path):
+    """A cron job made before the idle saver became a Stop hook is still firing."""
+    sid = os.path.splitext(os.path.basename(path))[0]
+    print(f"This job is no longer used. CronList and CronDelete every job whose prompt contains {sid}. "
+          f"Then reply with only {FOOTER}.")
 
 
 def usage():
@@ -610,37 +643,37 @@ def usage():
 
 def disarm():
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
-    # The user stepping away isn't quitting: while background sessions launched here still
-    # work, the job's checks are what keep this session warm for them.
-    # A phone session's nested `<id>/remote-control/` transcript is left out on purpose: it never
-    # arms, so it has no job to keep warm.
+    # The user stepping away isn't quitting: while background sessions launched here still work,
+    # the idle saver is what keeps this session warm for them. A phone session's nested
+    # `<id>/remote-control/` transcript is left out on purpose: no idle saver runs there.
     paths = glob.glob(os.path.expanduser(f"~/.claude/projects/*/{sid}.jsonl")) if sid else []
-    if paths:
-        launched = scan(read_lines(paths[0]))[-1]
+    lines = read_lines(paths[0]) if paths else []
+    # After an unattended save the saver is off already, whatever still works.
+    if lines and not saved_and_quiet(load_state(sid), lines):
+        launched = scan(lines)[-1]
         working = working_sessions(background_sessions(launched, sid))
         if working:
-            print(f"Keep the idle-save job; delete nothing. Background sessions launched here are still "
-                  f"working ({', '.join(working)}), and its checks keep this session's cache warm until they "
-                  f"finish, for up to {fmt_minutes(KEEP_WARM_MINUTES)} without the user.")
+            print(f"Nothing to do. Background sessions launched here are still working ({', '.join(working)}), so "
+                  "the idle saver stays on and keeps this session's cache warm until they finish, for up to "
+                  f"{fmt_minutes(KEEP_WARM_MINUTES)} without the user.")
             return
     if sid:
         state = load_state(sid)
-        state["armed"] = False
-        state["disarmed"] = True  # a hand-back after this must not re-arm
+        state.pop("wait", None)
+        state["disarmed"] = True  # a late report must not start another wait
         state["disarmed_at"] = now().isoformat()
         state["saved_at"] = datetime.now().strftime("%H:%M")  # the cold block then says a handoff exists
         save_state(sid, state)
-    match = sid or CHECK_TAG
-    print(f"CronList and CronDelete every job whose prompt contains {match}. "
-          "If the user keeps working, their next message re-arms the idle check.")
+    print("Idle saver off until the user's next message. Nothing else to do.")
 
 
 def session_start():
     data = json.load(sys.stdin)
+    if data.get("source") != "resume":
+        return
     sid = data.get("session_id")
     state = load_state(sid)
-    if state.get("armed"):
-        state["armed"] = False
+    if state.pop("wait", None):
         save_state(sid, state)
 
 
@@ -660,8 +693,6 @@ if __name__ == "__main__":
         else:
             hook()
     except Exception as e:
-        if mode == "--check":
-            print(f"OK: guard error, skipping this check. {OPEN}")
-        elif mode == "--usage":
+        if mode == "--usage":
             print(f"Plan usage: unavailable ({e}).")
         # never get between the user and their session because of a guard bug
